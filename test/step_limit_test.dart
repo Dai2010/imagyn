@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagyn/core/models.dart';
 
-import 'support/deck_studio.dart';
+import 'support/fake_studio.dart';
 
 Map<String, dynamic> toolCall(String name, Map<String, dynamic> arguments) => {
   'content': '',
@@ -51,13 +51,13 @@ void main() {
       await request.response.close();
     });
     addTearDown(subscription.cancel);
-    final store = DeckStore()
+    final store = FakeStore()
       ..savedConfig = ServiceConfig(
         baseUrl: 'http://127.0.0.1:${server.port}/v1',
         agentModel: 'agent',
         streamAgent: false,
       );
-    final studio = DeckStudio(store);
+    final studio = FakeStudio(store);
     addTearDown(studio.dispose);
     await studio.initialize();
 

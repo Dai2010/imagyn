@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagyn/core/models.dart';
 
-import 'support/deck_studio.dart';
+import 'support/fake_studio.dart';
 
 void main() {
   // Kept out of the widget suite: the test binding answers HTTP with 400, so a
@@ -23,11 +23,8 @@ void main() {
                 {
                   'type': 'function',
                   'function': {
-                    'name': 'create_deck',
-                    'arguments': jsonEncode({
-                      'title': '用量',
-                      'aspect_ratio': '16:9',
-                    }),
+                    'name': 'list_images',
+                    'arguments': jsonEncode({'limit': 5, 'query': ''}),
                   },
                 },
               ],
@@ -48,17 +45,17 @@ void main() {
     });
     addTearDown(subscription.cancel);
 
-    final store = DeckStore()
+    final store = FakeStore()
       ..savedConfig = ServiceConfig(
         baseUrl: 'http://127.0.0.1:${server.port}/v1',
         agentModel: 'agent',
         streamAgent: false,
       );
-    final studio = DeckStudio(store);
+    final studio = FakeStudio(store);
     addTearDown(studio.dispose);
     await studio.initialize();
 
-    await studio.submit('做一份演示文稿', true, const ImageOptions());
+    await studio.submit('看看画廊', true, const ImageOptions());
 
     expect(studio.error, isNull);
     expect(requests, 2);

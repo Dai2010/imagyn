@@ -213,7 +213,7 @@ void main() {
       expect(reply.imagePrompt, 'a whale');
       final body = bodies.single;
       expect(body['instructions'], contains('custom'));
-      expect(body['instructions'], contains('create_deck'));
+      expect(body['instructions'], contains('generate_video'));
       expect(body['max_output_tokens'], 4096);
       expect(body['top_p'], .9);
       expect(body['store'], false);

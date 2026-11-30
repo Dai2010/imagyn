@@ -148,7 +148,7 @@ void main() {
     });
   });
 
-  test('the pre-deck prompt is upgraded but a custom prompt is kept', () {
+  test('the legacy prompt is upgraded but a custom prompt is kept', () {
     expect(
       AgentOptions.fromJson({'systemPrompt': legacyAgentPrompt}).systemPrompt,
       defaultAgentPrompt,

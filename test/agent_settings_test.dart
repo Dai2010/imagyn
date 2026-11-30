@@ -49,8 +49,8 @@ void main() {
     'tool instructions are built in and the user prompt is only appended',
     () {
       expect(defaultAgentPrompt, '');
-      expect(builtInAgentPrompt, contains('create_deck'));
-      expect(builtInAgentPrompt, contains('set_background'));
+      expect(builtInAgentPrompt, contains('generate_video'));
+      expect(builtInAgentPrompt, contains('list_images'));
       const custom = AgentOptions(systemPrompt: '只用中文回答。');
       expect(custom.requestPrompt, startsWith(builtInAgentPrompt));
       expect(custom.requestPrompt, endsWith('只用中文回答。'));
@@ -59,8 +59,6 @@ void main() {
       // empty editable half instead of being duplicated after the built-in.
       for (final old in [
         legacyAgentPrompt,
-        deckAgentPrompt,
-        tableAgentPrompt,
         builtInAgentPrompt,
       ]) {
         expect(
@@ -241,7 +239,7 @@ void main() {
         expect(messages.any((e) => e['content'] == 'old'), isFalse);
         if (protocol == ApiProtocol.responses) {
           expect(body['instructions'], contains('custom instruction'));
-          expect(body['instructions'], contains('create_deck'));
+          expect(body['instructions'], contains('generate_video'));
           expect(body['max_output_tokens'], 4096);
           expect(body['store'], false);
           expect(body.containsKey('messages'), false);
@@ -249,12 +247,12 @@ void main() {
         } else if (protocol == ApiProtocol.openai) {
           expect(messages.first['role'], 'system');
           expect(messages.first['content'], contains('custom instruction'));
-          expect(messages.first['content'], contains('create_deck'));
+          expect(messages.first['content'], contains('generate_video'));
           expect(body['max_completion_tokens'], 4096);
           expect(body.containsKey('system'), isFalse);
         } else {
           expect(body['system'], contains('custom instruction'));
-          expect(body['system'], contains('create_deck'));
+          expect(body['system'], contains('generate_video'));
           expect(body['max_tokens'], 4096);
           expect(messages.length, 1);
         }

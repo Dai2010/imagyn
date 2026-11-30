@@ -36,7 +36,7 @@ class ImageStyle {
   static const maxWords = 500;
   static const maxAvoid = 300;
 
-  /// Stable identifier written into settings, deck records and tool calls.
+  /// Stable identifier written into settings and tool calls.
   final String id;
 
   /// An l10n key for a built-in pack, the user's own name for a custom one.
