@@ -14,7 +14,6 @@ import 'agent_options.dart';
 import 'ask_card.dart';
 import 'markdown_theme.dart';
 import 'model_picker.dart';
-import 'deck_workspace.dart';
 import 'style_editor.dart';
 import 'video.dart';
 import 'visuals.dart';
@@ -237,13 +236,6 @@ class _StudioShellState extends State<StudioShell> {
             ),
           ),
           const Spacer(),
-          if (_page == 1 && studio.decks.isNotEmpty)
-            IconButton(
-              key: const ValueKey('deckList'),
-              tooltip: s.t('decks'),
-              onPressed: _decks,
-              icon: const Icon(Icons.slideshow_rounded, size: 20),
-            ),
           if (_page == 0)
             IconButton(
               key: const ValueKey('videoPage'),
@@ -850,27 +842,12 @@ class _StudioShellState extends State<StudioShell> {
     );
   }
 
-  static const _deckTools = {
-    'create_deck',
-    'add_slide',
-    'update_slide',
-    'remove_slide',
-    'finish_deck',
-  };
-
   /// A tool result is one line, not a message: the model called something and
   /// got an answer, and the transcript should read as the log of that work.
-  /// A deck row opens the workspace, where the result actually matters.
   Widget _toolEntry(ChatEntry entry, {bool live = false}) {
     final name = entry.name ?? '';
-    final deckTool = _deckTools.contains(name);
-    final deck = deckTool ? studio.activeDeck : null;
     final label = name.isEmpty ? s.t('agent') : name;
-    final detail = deck != null
-        ? deck.title
-        : name == 'generate_image'
-        ? ''
-        : entry.text.trim();
+    final detail = name == 'generate_image' ? '' : entry.text.trim();
     final theme = Theme.of(context);
     if (name == 'ask_user') {
       final ask = askResult(detail);
@@ -919,8 +896,6 @@ class _StudioShellState extends State<StudioShell> {
         Icon(
           name == 'generate_image'
               ? Icons.image_outlined
-              : deckTool
-              ? Icons.slideshow_outlined
               : Icons.build_outlined,
           size: 15,
           color: theme.colorScheme.onSurfaceVariant,
@@ -944,32 +919,10 @@ class _StudioShellState extends State<StudioShell> {
           ),
         ] else
           const Spacer(),
-        if (deck != null)
-          Icon(
-            Icons.chevron_right_rounded,
-            size: 16,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
       ],
     );
-    if (deck == null && entry.assetIds.isEmpty) {
-      return Padding(padding: const EdgeInsets.only(bottom: 10), child: row);
-    }
-    final line = deck == null
-        ? row
-        : InkWell(
-            onTap: () => _deck(deck),
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: row,
-            ),
-          );
     if (entry.assetIds.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: line,
-      );
+      return Padding(padding: const EdgeInsets.only(bottom: 10), child: row);
     }
     // A picture belongs to the call that made it: it sits under that call's
     // row the moment it arrives, instead of waiting for the turn to end.
@@ -979,8 +932,8 @@ class _StudioShellState extends State<StudioShell> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: EdgeInsets.only(bottom: 6, top: deck == null ? 0 : 4),
-            child: line,
+            padding: const EdgeInsets.only(bottom: 6),
+            child: row,
           ),
           for (final id in entry.assetIds)
             Padding(
@@ -1042,78 +995,6 @@ class _StudioShellState extends State<StudioShell> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  void _deck(Deck deck) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => DeckWorkspacePage(studio: studio, deck: deck),
-    ),
-  );
-
-  /// Every deck in this conversation, newest first. The newest is already the
-  /// active one; the list is what lets an older deck be reopened after a later
-  /// turn moved the active pointer.
-  void _decks() {
-    final items = studio.decks.values.toList().reversed.toList();
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (sheet) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(sheet).height * .7,
-        ),
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.only(bottom: 16),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                s.t('decks'),
-                style: Theme.of(sheet).textTheme.titleLarge,
-              ),
-            ),
-            for (final deck in items)
-              ListTile(
-                leading: const Icon(Icons.slideshow_rounded),
-                title: Text(
-                  deck.title.trim().isEmpty ? s.t('untitledDeck') : deck.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  '${deck.slides.length} ${s.t('slidesUnit')}'
-                  '${deck.finished ? ' · ${s.t('deckFinished')}' : ''}',
-                ),
-                selected: deck.id == studio.activeDeck?.id,
-                onTap: () {
-                  Navigator.pop(sheet);
-                  studio.openDeck(deck);
-                  _deck(deck);
-                },
-              ),
-            const Divider(height: 8),
-            ListTile(
-              key: const ValueKey('importDeck'),
-              leading: const Icon(Icons.upload_file_rounded),
-              title: Text(s.t('importDeck')),
-              onTap: () {
-                Navigator.pop(sheet);
-                _guard(() async {
-                  final deck = await studio.importDeck();
-                  if (deck != null && mounted) {
-                    studio.openDeck(deck);
-                    _deck(deck);
-                  }
-                });
-              },
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -2229,16 +2110,5 @@ const _agentSuggestions = [
         '请帮我梳理一套高性能分布式系统的缓存与消息队列设计方案，并分析关键容灾策略。',
     promptEn:
         'Help me design a resilient caching and message queue strategy for high-throughput distributed architectures.',
-  ),
-  _InspirationCardData(
-    icon: Icons.slideshow_rounded,
-    titleZh: '演示文稿策划',
-    titleEn: 'Presentation Deck',
-    descZh: '制作 AI 创作工具产品发布会 10 页演讲大纲',
-    descEn: '10-slide keynote outline for product launch',
-    promptZh:
-        '为一款全新 AI 创作工具的产品发布会制作一份 10 页 PPT 演讲大纲，结构清晰并突出核心亮点。',
-    promptEn:
-        'Create a structured 10-slide keynote presentation deck outline for an innovative AI creator studio launch.',
   ),
 ];

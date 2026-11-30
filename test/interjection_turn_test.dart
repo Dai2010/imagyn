@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagyn/core/models.dart';
 
-import 'support/deck_studio.dart';
+import 'support/fake_studio.dart';
 
 Map<String, dynamic> toolCall(
   String id,
@@ -30,14 +30,14 @@ Future<HttpServer> serve(
   return server;
 }
 
-Future<DeckStudio> open(HttpServer server) async {
-  final store = DeckStore()
+Future<FakeStudio> open(HttpServer server) async {
+  final store = FakeStore()
     ..savedConfig = ServiceConfig(
       baseUrl: 'http://127.0.0.1:${server.port}/v1',
       agentModel: 'agent',
       streamAgent: false,
     );
-  final studio = DeckStudio(store);
+  final studio = FakeStudio(store);
   await studio.initialize();
   return studio;
 }
@@ -63,25 +63,19 @@ void main() {
         reply(request, {
           'content': '',
           'tool_calls': [
-            toolCall('c1', 'create_deck', {
-              'title': '第一份',
-              'aspect_ratio': '16:9',
-            }),
-            toolCall('c2', 'create_deck', {
-              'title': '第二份',
-              'aspect_ratio': '4:3',
-            }),
+            toolCall('c1', 'list_images', {'limit': 5, 'query': ''}),
+            toolCall('c2', 'list_images', {'limit': 5, 'query': 'x'}),
           ],
         });
       } else {
-        reply(request, {'content': '两份都做好了。'});
+        reply(request, {'content': '看完了。'});
       }
     });
     addTearDown(() => server.close(force: true));
     final studio = await open(server);
     addTearDown(studio.dispose);
 
-    final turn = studio.submit('做两份演示文稿', true, const ImageOptions());
+    final turn = studio.submit('看看画廊', true, const ImageOptions());
     expect(
       studio.interject('/compact'),
       isFalse,

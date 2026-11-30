@@ -16,8 +16,6 @@ import 'background.dart';
 import 'failure.dart';
 import 'import.dart';
 import 'models.dart';
-import 'pptx.dart';
-import 'pptx_import.dart';
 import 'share.dart';
 import 'store.dart';
 import 'styles.dart';
@@ -289,7 +287,6 @@ class Studio extends ChangeNotifier {
     };
     await _seedModelLibrary();
     await _loadConversationSettings();
-    await _loadDecks();
     await refresh();
     await _restoreAgentReferences();
     ready = true;
@@ -631,68 +628,6 @@ class Studio extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Opens a .pptx the user already has as an editable deck in this session.
-  /// Pictures are copied into the asset store, because the deck model only
-  /// names images and the export resolves those names later.
-  Future<Deck?> importDeck() async {
-    if (busy) return null;
-    final selected = await openFiles(
-      acceptedTypeGroups: [
-        const XTypeGroup(
-          label: 'PowerPoint',
-          extensions: ['pptx'],
-          mimeTypes: [
-            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-          ],
-        ),
-      ],
-    );
-    if (selected.isEmpty) return null;
-    final file = selected.first;
-    if (await file.length() > 40 * 1024 * 1024) {
-      throw const FormatException('deckTooLarge');
-    }
-    final imported = PptxImport.read(
-      file.name,
-      await file.readAsBytes(),
-      id: store.newId(),
-    );
-    final assets = <String, String>{};
-    for (final entry in imported.media.entries) {
-      assets[entry.key] = (await store.saveAsset(entry.value)).id;
-    }
-    final deck = Deck(
-      id: imported.deck.id,
-      title: imported.deck.title,
-      aspectRatio: imported.deck.aspectRatio,
-      slides: [
-        for (final slide in imported.deck.slides)
-          Slide(
-            title: slide.title,
-            bullets: slide.bullets,
-            bulletLevels: slide.bulletLevels,
-            notes: slide.notes,
-            imageId: slide.imageId,
-            backgroundImageId: slide.backgroundImageId,
-            backgroundColor: slide.backgroundColor,
-            tables: slide.allTables,
-            chart: slide.chart,
-            elements: [
-              for (final element in slide.elements)
-                element.imageId != null && assets.containsKey(element.imageId)
-                    ? element.withImage(assets[element.imageId]!)
-                    : element,
-            ],
-          ),
-      ],
-    );
-    decks[deck.id] = deck;
-    activeDeck = deck;
-    _persistDeck(deck);
-    notifyListeners();
-    return deck;
-  }
-
   void removeDocument(int index) {
     if (busy) return;
     documents.removeAt(index);
@@ -723,9 +658,6 @@ class Studio extends ChangeNotifier {
     chat = [];
     agentRefs = [];
     documents = [];
-    // Decks are stored per conversation; a fresh one starts without any.
-    decks.clear();
-    activeDeck = null;
     _resetCompaction();
     notifyListeners();
   }
@@ -742,34 +674,8 @@ class Studio extends ChangeNotifier {
     chat = await store.messages(session);
     await _restoreAgentReferences();
     documents = [];
-    await _loadDecks();
     _resetCompaction();
     notifyListeners();
-  }
-
-  /// Restores the decks written in this conversation. The newest becomes the
-  /// active one, so the workspace button keeps working after a restart.
-  Future<void> _loadDecks() async {
-    decks
-      ..clear()
-      ..addEntries(
-        (await store.decks(session)).map((deck) => MapEntry(deck.id, deck)),
-      );
-    activeDeck = decks.isEmpty ? null : decks.values.last;
-  }
-
-  /// Makes an older deck the workspace target, so the app bar and the preview
-  /// agree after the user picks one from the deck list.
-  void openDeck(Deck deck) {
-    activeDeck = deck;
-    notifyListeners();
-  }
-
-  /// Saves the deck in the app's private database. A deck tool returns as soon
-  /// as the in-memory model changes; the write must not block the tool loop or
-  /// the next request, so it runs in the background.
-  void _persistDeck(Deck deck) {
-    unawaited(store.saveDeck(deck, session).catchError((Object _) {}));
   }
 
   void _resetCompaction() {
@@ -1224,8 +1130,6 @@ class Studio extends ChangeNotifier {
         // One turn is not one request: the model may call a tool, read the
         // result and decide to call another. The cap keeps a loop that never
         // settles from spending the whole session.
-        // A page with a table takes add_slide + add_table. Allow a normal
-        // multi-page deck to finish while retaining a finite request budget.
         const maxSteps = 32;
         for (var step = 0; step < maxSteps; step++) {
           // The last request is a wrap-up: tools are left out, so the model has
@@ -1554,578 +1458,6 @@ class Studio extends ChangeNotifier {
     }
   }
 
-  /// Decks built in this session, keyed by the id the model was given.
-  final Map<String, Deck> decks = {};
-  Deck? activeDeck;
-
-  String _createDeck(AgentCall call) {
-    try {
-      final title = _argText(call, 'title');
-      final ratio = _argText(call, 'aspect_ratio');
-      if (ratio != '16:9' && ratio != '4:3') {
-        return 'Invalid arguments for create_deck.';
-      }
-      final id = store.newId();
-      final deck = Deck(id: id, title: title, aspectRatio: ratio);
-      decks[id] = deck;
-      activeDeck = deck;
-      _persistDeck(deck);
-      notifyListeners();
-      return 'Deck "$title" created with id $id ($ratio).';
-    } on FormatException {
-      return 'Invalid arguments for create_deck.';
-    }
-  }
-
-  String _addSlide(AgentCall call, List<Asset> created) {
-    try {
-      final deck = _deckOf(call);
-      // "last" is resolved here, and an id that matches nothing is answered
-      // with an error instead of silently producing a broken picture.
-      final resolved = _imageArg(call, 'image_id', created);
-      if (resolved.error != null) return resolved.error!;
-      final image = resolved.image;
-      deck.slides.add(
-        Slide(
-          title: _argText(call, 'title'),
-          bullets: _argBullets(call),
-          bulletLevels: _argLevels(call),
-          imageId: image.isEmpty ? null : image,
-        ),
-      );
-      _persistDeck(deck);
-      notifyListeners();
-      return 'Slide ${deck.slides.length} added to deck ${deck.id}'
-          '${image.isEmpty ? '' : ' with image $image'}.';
-    } on FormatException {
-      return 'Invalid arguments for add_slide.';
-    }
-  }
-
-  String _updateSlide(AgentCall call) {
-    try {
-      final deck = _deckOf(call);
-      final index = _argIndex(call, 'index', deck.slides.length);
-      final previous = deck.slides[index];
-      deck.slides[index] = Slide(
-        title: _argText(call, 'title'),
-        bullets: _argBullets(call),
-        bulletLevels: _argLevels(call),
-        notes: previous.notes,
-        imageId: previous.imageId,
-        backgroundImageId: previous.backgroundImageId,
-        backgroundColor: previous.backgroundColor,
-        tables: previous.allTables,
-        chart: previous.chart,
-        elements: previous.elements,
-      );
-      _persistDeck(deck);
-      notifyListeners();
-      return 'Slide ${index + 1} updated.';
-    } on FormatException {
-      return 'Invalid arguments for update_slide.';
-    }
-  }
-
-  String _removeSlide(AgentCall call) {
-    try {
-      final deck = _deckOf(call);
-      final index = _argIndex(call, 'index', deck.slides.length);
-      deck.slides.removeAt(index);
-      _persistDeck(deck);
-      notifyListeners();
-      return 'Slide ${index + 1} removed. ${deck.slides.length} remain.';
-    } on FormatException {
-      return 'Invalid arguments for remove_slide.';
-    }
-  }
-
-  String _moveSlide(AgentCall call) {
-    try {
-      final deck = _deckOf(call);
-      final from = _argIndex(call, 'from', deck.slides.length);
-      final to = _argIndex(call, 'to', deck.slides.length);
-      deck.slides.insert(to, deck.slides.removeAt(from));
-      _persistDeck(deck);
-      notifyListeners();
-      return 'Slide ${from + 1} moved to position ${to + 1}.';
-    } on FormatException {
-      return 'Invalid arguments for move_slide. Use two zero-based indexes '
-          'inside the deck.';
-    }
-  }
-
-  String _addTable(AgentCall call) {
-    try {
-      final deck = _deckOf(call);
-      final index = _argIndex(call, 'index', deck.slides.length);
-      final headerRow = call.arguments['header_row'];
-      if (headerRow is! bool) throw const FormatException('invalidTool');
-      final previous = deck.slides[index];
-      final rawSlot = call.arguments['table_index'];
-      if (rawSlot != null && rawSlot is! int) {
-        throw const FormatException('invalidTool');
-      }
-      // Callers that send no table_index keep the old "replace what this page
-      // already has" behaviour; -1 explicitly appends a second table.
-      final slot = rawSlot is int
-          ? rawSlot
-          : (previous.allTables.isEmpty ? -1 : 0);
-      final table = SlideTable.fromJson({
-        'rows': call.arguments['rows'],
-        'headerRow': headerRow,
-      });
-      final tables = List<SlideTable>.of(previous.allTables);
-      if (slot >= 0 && slot < tables.length) {
-        tables[slot] = table;
-      } else if (slot < 0 && tables.length < Slide.maxTables) {
-        tables.add(table);
-      } else {
-        return 'Slide ${index + 1} already has ${tables.length} tables '
-            '(max ${Slide.maxTables}). Pass table_index 0 or 1 to replace '
-            'one, or split the data across pages.';
-      }
-      deck.slides[index] = Slide(
-        title: previous.title,
-        bullets: previous.bullets,
-        bulletLevels: previous.bulletLevels,
-        notes: previous.notes,
-        imageId: previous.imageId,
-        backgroundImageId: previous.backgroundImageId,
-        backgroundColor: previous.backgroundColor,
-        tables: tables,
-        chart: previous.chart,
-        elements: previous.elements,
-      );
-      _persistDeck(deck);
-      notifyListeners();
-      return 'Table ${table.rows.length}x${table.columnCount} '
-          '${slot >= 0 ? 'replaced' : 'added'} on slide ${index + 1} '
-          'in deck ${deck.id}.';
-    } on FormatException {
-      return 'Invalid arguments for add_table. Use an existing deck and '
-          'zero-based slide index, table_index (-1 to append, 0 or 1 to '
-          'replace), header_row as a boolean, and 1-12 rectangular rows of '
-          '1-8 string cells (at most 500 characters each).';
-    }
-  }
-
-  String _addChart(AgentCall call) {
-    try {
-      final deck = _deckOf(call);
-      final index = _argIndex(call, 'index', deck.slides.length);
-      final kind = call.arguments['kind'];
-      final title = call.arguments['title'];
-      final categories = call.arguments['categories'];
-      final rawSeries = call.arguments['series'];
-      final dataLabels = call.arguments['data_labels'] ?? false;
-      final valueFormat = call.arguments['value_format'] ?? 'general';
-      final stacked = call.arguments['stacked'] ?? false;
-      if (kind is! String ||
-          title is! String ||
-          categories is! List ||
-          rawSeries is! List ||
-          dataLabels is! bool ||
-          valueFormat is! String ||
-          stacked is! bool) {
-        throw const FormatException('invalidTool');
-      }
-      final labels = <String>[];
-      for (final category in categories) {
-        if (category is! String) throw const FormatException('invalidTool');
-        labels.add(category);
-      }
-      final series = <ChartSeries>[];
-      for (final item in rawSeries) {
-        if (item is! Map) throw const FormatException('invalidTool');
-        final name = item['name'];
-        final values = item['values'];
-        if (name is! String ||
-            values is! List ||
-            values.any((value) => value is! num)) {
-          throw const FormatException('invalidTool');
-        }
-        series.add(
-          ChartSeries(
-            name: name,
-            values: [for (final value in values) (value as num).toDouble()],
-          ),
-        );
-      }
-      final chart = SlideChart(
-        kind: kind,
-        title: title,
-        categories: labels,
-        series: series,
-        dataLabels: dataLabels,
-        valueFormat: valueFormat,
-        stacked: stacked,
-      );
-      final previous = deck.slides[index];
-      deck.slides[index] = Slide(
-        title: previous.title,
-        bullets: previous.bullets,
-        bulletLevels: previous.bulletLevels,
-        notes: previous.notes,
-        imageId: previous.imageId,
-        backgroundImageId: previous.backgroundImageId,
-        backgroundColor: previous.backgroundColor,
-        tables: previous.allTables,
-        chart: chart,
-        elements: previous.elements,
-      );
-      _persistDeck(deck);
-      notifyListeners();
-      return '${chart.kind} chart with ${chart.categories.length} categories '
-          'and ${chart.series.length} series placed on slide ${index + 1}.';
-    } on FormatException {
-      return 'Invalid arguments for add_chart. Use an existing deck and '
-          'zero-based slide index, kind bar/line/pie, a title string, 1-12 '
-          'short categories and 1-3 series whose values match the categories.';
-    }
-  }
-
-  String _setNotes(AgentCall call) {
-    try {
-      final deck = _deckOf(call);
-      final index = _argIndex(call, 'index', deck.slides.length);
-      final notes = _argText(call, 'notes');
-      if (notes.length > Slide.maxNotesLength) {
-        return 'Notes are limited to ${Slide.maxNotesLength} characters.';
-      }
-      final previous = deck.slides[index];
-      deck.slides[index] = Slide(
-        title: previous.title,
-        bullets: previous.bullets,
-        bulletLevels: previous.bulletLevels,
-        notes: notes.trim(),
-        imageId: previous.imageId,
-        backgroundImageId: previous.backgroundImageId,
-        backgroundColor: previous.backgroundColor,
-        tables: previous.allTables,
-        chart: previous.chart,
-        elements: previous.elements,
-      );
-      _persistDeck(deck);
-      notifyListeners();
-      return notes.trim().isEmpty
-          ? 'Notes cleared on slide ${index + 1}.'
-          : 'Notes saved on slide ${index + 1} '
-                '(${notes.trim().length} characters).';
-    } on FormatException {
-      return 'Invalid arguments for set_notes. Use an existing deck and a '
-          'zero-based slide index, with notes as a string.';
-    }
-  }
-
-  String _finishDeck(AgentCall call) {
-    try {
-      final deck = _deckOf(call);
-      deck.finished = true;
-      _persistDeck(deck);
-      unawaited(_snapshotDeck(deck));
-      notifyListeners();
-      return 'Deck ${deck.id} finished: ${deck.slides.length} slides.';
-    } on FormatException {
-      return 'Invalid arguments for finish_deck.';
-    }
-  }
-
-  /// Applies a generated picture behind the text. An index of -1 sets the deck
-  /// default; anything else touches one slide. The image has to be one this
-  /// app produced, because the export resolves ids against the asset table.
-  String _setBackground(AgentCall call, List<Asset> created) {
-    try {
-      final deck = _deckOf(call);
-      final index = call.arguments['index'];
-      if (index is! int || index < -1 || index >= deck.slides.length) {
-        return 'Invalid index: use -1 for the whole deck or an existing '
-            'zero-based slide index.';
-      }
-      final resolved = _imageArg(call, 'image_id', created);
-      if (resolved.error != null) return resolved.error!;
-      final image = resolved.image;
-      // The picture wins when both are given; an empty pair clears the
-      // override so the page inherits the deck again.
-      final color = image.isEmpty ? _argOptional(call, 'color') : null;
-      if (index == -1) {
-        deck.backgroundImageId = image.isEmpty ? null : image;
-        deck.backgroundColor = color;
-      } else {
-        final previous = deck.slides[index];
-        deck.slides[index] = Slide(
-          title: previous.title,
-          bullets: previous.bullets,
-          imageId: previous.imageId,
-          // An empty pair clears this page's override, so it inherits the deck
-          // background again.
-          backgroundImageId: image.isEmpty ? null : image,
-          backgroundColor: color,
-          tables: previous.allTables,
-          chart: previous.chart,
-          notes: previous.notes,
-          bulletLevels: previous.bulletLevels,
-          elements: previous.elements,
-        );
-      }
-      _persistDeck(deck);
-      notifyListeners();
-      if (image.isNotEmpty) {
-        return 'Background $image applied to '
-            '${index == -1 ? 'deck ${deck.id}' : 'slide ${index + 1}'}.';
-      }
-      if (color != null) {
-        return 'Background colour $color applied to '
-            '${index == -1 ? 'deck ${deck.id}' : 'slide ${index + 1}'}.';
-      }
-      return 'Background cleared on '
-          '${index == -1 ? 'the deck' : 'slide ${index + 1}'}.';
-    } on FormatException {
-      return 'Invalid arguments for set_background.';
-    }
-  }
-
-  /// Adds a styled, editable text box at fractional page coordinates. Elements
-  /// sit on top of the standard title/bullets layout, so a page can be built
-  /// from them alone (leave title and bullets empty) or decorated with them.
-  String _addText(AgentCall call) {
-    try {
-      final deck = _deckOf(call);
-      final index = _argIndex(call, 'index', deck.slides.length);
-      final previous = deck.slides[index];
-      if (previous.elements.length >= SlideElement.maxCount) {
-        return 'Slide ${index + 1} already has ${SlideElement.maxCount} '
-            'elements. Remove one with remove_element or use another page.';
-      }
-      final element = SlideElement(
-        id: _newElementId(previous),
-        kind: SlideElementKind.text,
-        text: _argText(call, 'text'),
-        x: _argNumber(call, 'x'),
-        y: _argNumber(call, 'y'),
-        width: _argNumber(call, 'width'),
-        height: _argNumber(call, 'height'),
-        fontSize: _argNumber(call, 'font_size'),
-        color: _argText(call, 'color'),
-        bold: _argBool(call, 'bold'),
-        italic: _argBool(call, 'italic'),
-        align: _argText(call, 'align'),
-        fill: _argOptional(call, 'fill'),
-        fill2: _argOptionalOrNull(call, 'fill2'),
-        border: _argOptional(call, 'border'),
-        radius: _argNumber(call, 'radius'),
-        shadow: call.arguments['shadow'] == true,
-        rotation: _argNumberOr(call, 'rotation', 0),
-        letterSpacing: _argNumberOr(call, 'letter_spacing', 0),
-        font: _argOptional(call, 'font'),
-        padding: _optionalPadding(call),
-        lineSpacing: _argNumber(call, 'line_spacing'),
-      );
-      deck.slides[index] = Slide(
-        title: previous.title,
-        bullets: previous.bullets,
-        imageId: previous.imageId,
-        backgroundImageId: previous.backgroundImageId,
-        backgroundColor: previous.backgroundColor,
-        tables: previous.allTables,
-        chart: previous.chart,
-        notes: previous.notes,
-        bulletLevels: previous.bulletLevels,
-        elements: [...previous.elements, element],
-      );
-      _persistDeck(deck);
-      notifyListeners();
-      return 'Text element ${element.id} added to slide ${index + 1} '
-          '(${_short(element.text)}).';
-    } on FormatException {
-      return 'Invalid arguments for add_text. Use a zero-based slide index, '
-          'x/y/width/height as fractions of the page with x+width and y+height '
-          'at most 1, font_size in points, RRGGBB colours, align '
-          'left/center/right and radius 0-0.5. Pass an empty string for no '
-          'fill or border.';
-    }
-  }
-
-  /// Rewrites one existing text box in place. The geometry stays, so a model
-  /// fixing a typo does not have to restate (and risk moving) the rectangle.
-  String _updateText(AgentCall call) {
-    try {
-      final deck = _deckOf(call);
-      final index = _argIndex(call, 'index', deck.slides.length);
-      final previous = deck.slides[index];
-      final id = _argText(call, 'element').trim();
-      final position = previous.elements.indexWhere(
-        (element) => element.id == id,
-      );
-      if (position < 0) {
-        final ids = previous.elements.map((element) => element.id).join(', ');
-        return 'No element "$id" on slide ${index + 1}. Existing ids: '
-            '${ids.isEmpty ? 'none' : ids}.';
-      }
-      final old = previous.elements[position];
-      if (old.kind != SlideElementKind.text) {
-        return 'Element "$id" is a picture; update_text only edits text '
-            'boxes. Use remove_element and add_image instead.';
-      }
-      final updated = SlideElement(
-        id: old.id,
-        kind: SlideElementKind.text,
-        x: old.x,
-        y: old.y,
-        width: old.width,
-        height: old.height,
-        text: _argText(call, 'text'),
-        fontSize: _argNumber(call, 'font_size'),
-        color: _argText(call, 'color'),
-        bold: _argBool(call, 'bold'),
-        italic: _argBool(call, 'italic'),
-        align: _argText(call, 'align'),
-        fill: _argOptional(call, 'fill'),
-        fill2: _argOptionalOrNull(call, 'fill2'),
-        border: _argOptional(call, 'border'),
-        radius: _argNumber(call, 'radius'),
-        shadow: call.arguments['shadow'] == true,
-        rotation: _argNumberOr(call, 'rotation', 0),
-        letterSpacing: _argNumberOr(call, 'letter_spacing', 0),
-        font: _argOptional(call, 'font'),
-        padding: _optionalPadding(call),
-        lineSpacing: _argNumber(call, 'line_spacing'),
-      );
-      final elements = [...previous.elements];
-      elements[position] = updated;
-      deck.slides[index] = Slide(
-        title: previous.title,
-        bullets: previous.bullets,
-        imageId: previous.imageId,
-        backgroundImageId: previous.backgroundImageId,
-        backgroundColor: previous.backgroundColor,
-        tables: previous.allTables,
-        chart: previous.chart,
-        notes: previous.notes,
-        bulletLevels: previous.bulletLevels,
-        elements: elements,
-      );
-      _persistDeck(deck);
-      notifyListeners();
-      return 'Text element ${updated.id} updated on slide ${index + 1} '
-          '(${_short(updated.text)}).';
-    } on FormatException {
-      return 'Invalid arguments for update_text. Use the element id add_text '
-          'returned, and send every style field (text, font_size, color, '
-          'bold, italic, align, font, padding, line_spacing, fill, border, '
-          'radius) with the current value for the ones you keep.';
-    }
-  }
-
-  /// Adds a generated picture as a free-form element, so one page can carry
-  /// several pictures in a grid instead of the single standard image slot.
-  String _addImage(AgentCall call, List<Asset> created) {
-    try {
-      final deck = _deckOf(call);
-      final index = _argIndex(call, 'index', deck.slides.length);
-      final previous = deck.slides[index];
-      if (previous.elements.length >= SlideElement.maxCount) {
-        return 'Slide ${index + 1} already has ${SlideElement.maxCount} '
-            'elements. Remove one with remove_element or use another page.';
-      }
-      final resolved = _imageArg(call, 'image_id', created);
-      if (resolved.error != null) return resolved.error!;
-      if (resolved.image.isEmpty) {
-        return 'add_image needs an image_id: call generate_image first, then '
-            'pass its id or "last".';
-      }
-      final element = SlideElement(
-        id: _newElementId(previous),
-        kind: SlideElementKind.image,
-        imageId: resolved.image,
-        x: _argNumber(call, 'x'),
-        y: _argNumber(call, 'y'),
-        width: _argNumber(call, 'width'),
-        height: _argNumber(call, 'height'),
-        fit: _argText(call, 'fit'),
-        radius: _argNumber(call, 'radius'),
-        border: _argOptional(call, 'border'),
-      );
-      deck.slides[index] = Slide(
-        title: previous.title,
-        bullets: previous.bullets,
-        imageId: previous.imageId,
-        backgroundImageId: previous.backgroundImageId,
-        backgroundColor: previous.backgroundColor,
-        tables: previous.allTables,
-        chart: previous.chart,
-        notes: previous.notes,
-        bulletLevels: previous.bulletLevels,
-        elements: [...previous.elements, element],
-      );
-      _persistDeck(deck);
-      notifyListeners();
-      return 'Image element ${element.id} added to slide ${index + 1} '
-          'at x=${element.x}, y=${element.y}, ${element.width}x'
-          '${element.height}, fit ${element.fit}.';
-    } on FormatException {
-      return 'Invalid arguments for add_image. Use a zero-based slide index, '
-          'an image_id returned by generate_image or "last", x/y/width/height '
-          'as fractions of the page with x+width and y+height at most 1, fit '
-          'cover or contain, radius 0-0.5 and an empty border for none.';
-    }
-  }
-
-  String _removeElement(AgentCall call) {
-    try {
-      final deck = _deckOf(call);
-      final index = _argIndex(call, 'index', deck.slides.length);
-      final id = _argText(call, 'element').trim();
-      final previous = deck.slides[index];
-      final remaining = [
-        for (final element in previous.elements)
-          if (element.id != id) element,
-      ];
-      if (remaining.length == previous.elements.length) {
-        final ids = previous.elements.map((element) => element.id).join(', ');
-        return 'No element "$id" on slide ${index + 1}. Existing ids: '
-            '${ids.isEmpty ? 'none' : ids}.';
-      }
-      deck.slides[index] = Slide(
-        title: previous.title,
-        bullets: previous.bullets,
-        imageId: previous.imageId,
-        backgroundImageId: previous.backgroundImageId,
-        backgroundColor: previous.backgroundColor,
-        tables: previous.allTables,
-        chart: previous.chart,
-        notes: previous.notes,
-        bulletLevels: previous.bulletLevels,
-        elements: remaining,
-      );
-      _persistDeck(deck);
-      notifyListeners();
-      return 'Element $id removed from slide ${index + 1}. '
-          '${remaining.length} remain.';
-    } on FormatException {
-      return 'Invalid arguments for remove_element.';
-    }
-  }
-
-  /// Element ids only have to be unique within a slide; a short one keeps the
-  /// transcript and the deck JSON readable.
-  String _newElementId(Slide slide) {
-    final used = {for (final element in slide.elements) element.id};
-    var next = 1;
-    while (used.contains('e$next')) {
-      next++;
-    }
-    return 'e$next';
-  }
-
-  String _short(String text) {
-    final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    final runes = flat.runes.toList();
-    return runes.length <= 24
-        ? flat
-        : '${String.fromCharCodes(runes.take(24))}…';
-  }
-
   /// Notification text in the language the app is showing. A plain unit test
   /// has no binding, so an unresolvable platform locale falls back to English
   /// instead of failing the turn.
@@ -2336,123 +1668,16 @@ class Studio extends ChangeNotifier {
     }
   }
 
-  Deck _deckOf(AgentCall call) {
-    final deck = decks[_argText(call, 'deck')];
-    if (deck == null) throw const FormatException('invalidTool');
-    return deck;
-  }
-
   String _argText(AgentCall call, String key) {
     final value = call.arguments[key];
     if (value is! String) throw const FormatException('invalidTool');
     return value;
   }
 
-  List<String> _argBullets(AgentCall call) => _argList(call, 'bullets');
-
   List<String> _argList(AgentCall call, String key) {
     final value = call.arguments[key];
     if (value is! List) throw const FormatException('invalidTool');
     return [for (final item in value) if (item is String) item];
-  }
-
-  /// Indent levels parallel to the bullets. Missing or short lists mean the
-  /// remaining lines sit at the top level.
-  List<int> _argLevels(AgentCall call) {
-    final value = call.arguments['bullet_levels'];
-    if (value == null) return const [];
-    if (value is! List) throw const FormatException('invalidTool');
-    final levels = <int>[];
-    for (final item in value) {
-      if (item is! int || item < 0 || item > 2) {
-        throw const FormatException('invalidTool');
-      }
-      levels.add(item);
-    }
-    return levels;
-  }
-
-  int _argIndex(AgentCall call, String key, int length) {
-    final value = call.arguments[key];
-    if (value is! int || value < 0 || value >= length) {
-      throw const FormatException('invalidTool');
-    }
-    return value;
-  }
-
-  double _argNumber(AgentCall call, String key) {
-    final value = call.arguments[key];
-    if (value is! num || !value.isFinite) {
-      throw const FormatException('invalidTool');
-    }
-    return value.toDouble();
-  }
-
-  bool _argBool(AgentCall call, String key) {
-    final value = call.arguments[key];
-    if (value is! bool) throw const FormatException('invalidTool');
-    return value;
-  }
-
-  /// An empty string is how a strict tool schema says "no colour": OpenAI
-  /// requires every property, so the field cannot simply be omitted.
-  String? _argOptional(AgentCall call, String key) {
-    final value = _argText(call, key).trim();
-    return value.isEmpty ? null : value;
-  }
-
-  /// A field added after older callers were written: absent is not an error.
-  String? _argOptionalOrNull(AgentCall call, String key) {
-    final value = call.arguments[key];
-    if (value is! String) return null;
-    final trimmed = value.trim();
-    return trimmed.isEmpty ? null : trimmed;
-  }
-
-  double _argNumberOr(AgentCall call, String key, double fallback) {
-    final value = call.arguments[key];
-    return value is num && value.isFinite ? value.toDouble() : fallback;
-  }
-
-  /// Zero means "use the size-based default", which is what a tool call sends
-  /// when it does not care about insets.
-  double? _optionalPadding(AgentCall call) {
-    final value = _argNumber(call, 'padding');
-    return value <= 0 ? null : value;
-  }
-
-  /// Resolves an `image_id` argument: "last"/"latest" becomes the newest
-  /// picture, an empty string stays empty, and an id this app did not produce
-  /// is reported so the model can correct the call instead of writing a page
-  /// with a broken picture.
-  ({String image, String? error}) _imageArg(
-    AgentCall call,
-    String key,
-    List<Asset> created,
-  ) {
-    final known = <Asset>[...created, ...gallery]
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    final requested = _argText(call, key).trim();
-    if (requested == 'last' || requested == 'latest') {
-      if (known.isEmpty) {
-        return (
-          image: '',
-          error:
-              'No image exists yet. Call generate_image first, then pass '
-              'its id or "last" as image_id.',
-        );
-      }
-      return (image: known.first.id, error: null);
-    }
-    if (requested.isNotEmpty && !known.any((asset) => asset.id == requested)) {
-      return (
-        image: '',
-        error:
-            'Unknown image_id "$requested". Use the id returned by '
-            'generate_image, or "last" for the newest image.',
-      );
-    }
-    return (image: requested, error: null);
   }
 
   /// Runs one tool call and returns the text the model sees as its result.
@@ -2596,34 +1821,6 @@ class Studio extends ChangeNotifier {
     required void Function(String id, Map<String, dynamic> record) onJob,
   }) async {
     switch (call.name) {
-      case 'create_deck':
-        return _createDeck(call);
-      case 'add_slide':
-        return _addSlide(call, created);
-      case 'add_text':
-        return _addText(call);
-      case 'update_text':
-        return _updateText(call);
-      case 'add_image':
-        return _addImage(call, created);
-      case 'add_table':
-        return _addTable(call);
-      case 'add_chart':
-        return _addChart(call);
-      case 'set_background':
-        return _setBackground(call, created);
-      case 'update_slide':
-        return _updateSlide(call);
-      case 'move_slide':
-        return _moveSlide(call);
-      case 'set_notes':
-        return _setNotes(call);
-      case 'remove_element':
-        return _removeElement(call);
-      case 'remove_slide':
-        return _removeSlide(call);
-      case 'finish_deck':
-        return _finishDeck(call);
       case 'fetch_url':
         return _fetch(client, call);
       case 'list_images':
@@ -2695,8 +1892,7 @@ class Studio extends ChangeNotifier {
       _seenImages.addAll(assets.map((asset) => asset.id));
       if (assets.isEmpty) return 'The image service returned no image.';
       final ids = assets.map((asset) => asset.id).join(', ');
-      return 'Generated ${assets.length} image(s). image_id: $ids. '
-          'Pass this exact id as add_slide.image_id, or "last" for the newest.';
+      return 'Generated ${assets.length} image(s). image_id: $ids.';
     } catch (e) {
       if (errorCode(e) == 'cancelled') rethrow;
       // A failed image is a tool result, not the end of the turn: the text
@@ -2873,17 +2069,12 @@ class Studio extends ChangeNotifier {
       await _recordJob(job.id, job.state, {...job.record, 'session': null});
     }
     await store.deleteSession(id);
-    for (final deck in await store.decks(id)) {
-      await store.deleteDeck(deck.id);
-    }
     if (id == session) {
       session = store.newId();
       await store.setSetting('currentSession', session);
       _conversationSettings = {};
       chat = [];
       agentRefs = [];
-      decks.clear();
-      activeDeck = null;
       _resetCompaction();
     }
     await refresh();
@@ -2913,126 +2104,11 @@ class Studio extends ChangeNotifier {
     }
   }
 
-  /// Builds the `.pptx` bytes from a snapshot of the deck, so an Agent that is
-  /// still adding slides cannot change the list while the pictures are read.
-  Future<Uint8List> _renderDeck(Deck deck) async {
-    final slides = List<Slide>.of(deck.slides);
-    final images = <String, PptxImage>{};
-    for (final slide in slides) {
-      final ids = <String>{
-        if (slide.imageId != null) slide.imageId!,
-        if (deck.backgroundFor(slide) != null) deck.backgroundFor(slide)!,
-        for (final element in slide.elements)
-          if (element.imageId != null) element.imageId!,
-      };
-      for (final id in ids) {
-        if (images.containsKey(id)) continue;
-        final asset = await store.asset(id);
-        if (asset == null) continue;
-        final bytes = await store.file(asset).readAsBytes();
-        final size = imageSizeOf(bytes)?.split('x') ?? const <String>[];
-        images[id] = PptxImage(
-          bytes: bytes,
-          mime: asset.mime,
-          width: size.isEmpty ? 16 : int.tryParse(size.first) ?? 16,
-          height: size.length < 2 ? 9 : int.tryParse(size.last) ?? 9,
-        );
-      }
-    }
-    return buildPptx(
-      Deck(
-        id: deck.id,
-        title: deck.title,
-        aspectRatio: deck.aspectRatio,
-        finished: deck.finished,
-        backgroundImageId: deck.backgroundImageId,
-        slides: slides,
-      ),
-      images,
-    );
-  }
-
-  File _privateDeck(Deck deck) =>
-      File(p.join(store.root.path, 'decks', '${_deckFileName(deck.title)}.pptx'));
-
-  Future<void> _writePrivate(File target, Uint8List bytes) async {
-    await target.parent.create(recursive: true);
-    final partial = File('${target.path}.partial');
-    await partial.writeAsBytes(bytes, flush: true);
-    await partial.rename(target.path);
-  }
-
-  /// Keeps a finished deck in the app's private directory, so it can be opened
-  /// or exported after the process is restarted even if the user never tapped
-  /// Export. Failures are silent: the deck JSON is the authority and the export
-  /// path builds a fresh file anyway.
-  Future<void> _snapshotDeck(Deck deck) async {
-    try {
-      final bytes = await _renderDeck(deck);
-      await _writePrivate(_privateDeck(deck), bytes);
-    } catch (_) {
-      // The JSON copy and a later export rebuild this file; a missing snapshot
-      // must not fail the turn that finished the deck.
-    }
-  }
-
-  /// Exports the deck as a real `.pptx`, not a picture of the slides: each
-  /// page becomes a text frame and, when it has one, an embedded picture, so
-  /// PowerPoint or WPS can keep editing it.
-  ///
-  /// The file is written in the app's private directory first and then copied
-  /// to the public folder. If the public write fails, the private copy stays
-  /// and the next export can retry without rebuilding.
-  Future<void> exportDeck(Deck deck) async {
-    final bytes = await _renderDeck(deck);
-    final name = '${_deckFileName(deck.title)}.pptx';
-    final staged = _privateDeck(deck);
-    await _writePrivate(staged, bytes);
-    const mime =
-        'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-    if (Platform.isAndroid) {
-      await const MethodChannel(
-        'app.imagyn/media',
-      ).invokeMethod<String>('saveFile', {
-        'bytes': bytes,
-        'name': name,
-        'mime': mime,
-      });
-    } else {
-      final target = await getSaveLocation(suggestedName: name);
-      // Cancelling keeps the private copy for a later attempt.
-      if (target == null) return;
-      await XFile.fromData(bytes, mimeType: mime).saveTo(target.path);
-    }
-    // The public copy is now the user's file; the staging copy is deleted so
-    // the deck is not quietly duplicated. A failed delete must not turn a
-    // successful export into an error.
-    try {
-      await staged.delete();
-    } on FileSystemException {
-      // Leftover private file is harmless.
-    }
-  }
-
   /// Opens the system share sheet for one picture. The sheet is also the
   /// "open with" path: every app that can read the type is offered there.
   Future<void> shareAsset(Asset asset) async {
     final prompt = asset.prompt.trim();
     await shareFile(store.file(asset).path, prompt.isEmpty ? null : prompt);
-  }
-
-  /// Builds the deck once and hands the `.pptx` to the share sheet, so it can
-  /// be sent on or opened in PowerPoint/WPS without going through Export.
-  Future<void> shareDeck(Deck deck) async {
-    final bytes = await _renderDeck(deck);
-    final directory = Directory(p.join(store.root.path, 'shared'));
-    await directory.create(recursive: true);
-    final file = File(
-      p.join(directory.path, '${_deckFileName(deck.title)}.pptx'),
-    );
-    await file.writeAsBytes(bytes, flush: true);
-    final title = deck.title.trim();
-    await shareFile(file.path, title.isEmpty ? null : title);
   }
 
   @override
@@ -3041,17 +2117,6 @@ class Studio extends ChangeNotifier {
     _api?.close();
     super.dispose();
   }
-}
-
-/// A filename every platform accepts. Windows rejects `\ / : * ? " < > |`
-/// and control characters, and a deck title may contain any of them.
-String _deckFileName(String title) {
-  final cleaned = title
-      .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F\x7F]'), ' ')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
-  if (cleaned.isEmpty) return 'Imagyn deck';
-  return cleaned.length <= 80 ? cleaned : cleaned.substring(0, 80).trim();
 }
 
 String errorCode(Object error, {bool submitted = false}) {

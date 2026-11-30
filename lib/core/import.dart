@@ -290,8 +290,7 @@ abstract final class DocumentImport {
 
   /// OOXML is a zip. Stored and deflated entries are all Word, Excel and
   /// PowerPoint write, and `ZLibDecoder(raw: true)` is in `dart:io`, so the
-  /// reader needs no extra package (the writer in `pptx.dart` is hand-rolled
-  /// for the same reason).
+  /// reader needs no extra package.
   static Map<String, Uint8List> unzip(Uint8List bytes) {
     if (bytes.length < 22) throw const FormatException('unsupportedFile');
     final data = ByteData.sublistView(bytes);
