@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagyn/core/models.dart';
 
-import 'support/deck_studio.dart';
+import 'support/fake_studio.dart';
 import 'support/memory_store.dart';
 
 void main() {
@@ -70,7 +70,7 @@ void main() {
         agentModel: 'agent',
         streamAgent: false,
       );
-    final studio = DeckStudio(store);
+    final studio = FakeStudio(store);
     addTearDown(studio.dispose);
     await studio.initialize();
     await studio.setAgentOptions(const AgentOptions(contextTokens: 12000));
@@ -137,7 +137,7 @@ void main() {
         agentModel: 'agent',
         streamAgent: false,
       );
-    final studio = DeckStudio(store);
+    final studio = FakeStudio(store);
     addTearDown(studio.dispose);
     await studio.initialize();
     // No contextTokens: this is the manual path, not the automatic one.
@@ -198,7 +198,7 @@ void main() {
   });
 
   test('the manual command reports an empty conversation', () async {
-    final studio = DeckStudio(MemoryStore());
+    final studio = FakeStudio(MemoryStore());
     addTearDown(studio.dispose);
     await studio.initialize();
 

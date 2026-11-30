@@ -13,7 +13,7 @@ Une application sobre de création d’images par IA, avec deux espaces : **Gale
 | Espace | Fonction |
 | --- | --- |
 | **Galerie** | Générez des images à partir d’une description, avec ou sans images de référence. Les références sont numérotées : vous pouvez demander « le personnage de l’image 1 avec les vêtements de l’image 2 ». Le bouton vidéo de la barre de titre ouvre une page dédiée qui produit des clips de 3 à 12 secondes à partir d’une seule phrase. |
-| **Agent** | Créez et modifiez des images par conversation. Discussion et génération ont des états distincts ; une conversation ordinaire ne déclenche pas discrètement une génération payante. Chaque modification est enregistrée séparément, et les images créées apparaissent aussi dans la galerie. Il peut aussi enchaîner les outils : générer des images, créer une présentation, ajouter du texte et des tableaux page par page, parcourir les pages dans un espace de travail dédié et exporter un `.pptx` modifiable. |
+| **Agent** | Créez et modifiez des images par conversation. Discussion et génération ont des états distincts ; une conversation ordinaire ne déclenche pas discrètement une génération payante. Chaque modification est enregistrée séparément, et les images créées apparaissent aussi dans la galerie. Il peut aussi enchaîner les outils : générer des images et des vidéos, lire des pages publiques, parcourir et supprimer des éléments de la galerie, et vous poser des questions. |
 
 Les paramètres disposent d’une page dédiée avec trois onglets : **Images / Agent / Général**. Changez de modèle pendant une conversation et personnalisez, pour chaque modèle, l’instruction système, le nombre de messages de contexte et les paramètres de sortie. L’historique et le brouillon sont conservés. Une option réduit les animations.
 
@@ -21,8 +21,7 @@ Les paramètres disposent d’une page dédiée avec trois onglets : **Images / 
 
 - **Priorité au stockage local :** l’historique est enregistré dans SQLite, dans le dossier privé de l’application. Les créations sont des fichiers locaux, sans dépendance à des adresses temporaires. Les clés API utilisent le stockage sécurisé du système, pas la base de données.
 - **Vidéo :** une page dédiée avec sept modèles intégrés — Seedance 1.0 Pro / Lite, Sora 2, Veo 3.1, Kling 2.5, Wan 2.5 et Hailuo 02 — et un identifiant libre ou la liste récupérée depuis le service vidéo. Choisissez le ratio, la résolution, la qualité, la durée (3 à 12 secondes), le filigrane, la caméra fixe et la graine ; le style passe par le prompt. Le service vidéo peut avoir sa propre URL et sa propre clé dans les paramètres ; laissez-les vides pour réutiliser le service d’images. La tâche est interrogée toutes les 5 secondes, le clip est stocké localement et peut être enregistré sur l’appareil. L’Agent peut appeler `generate_video` avec les mêmes paramètres, modèle compris.
-- **Agent par étapes :** dans un même tour, il peut appeler plusieurs fois des outils (génération d’images, génération de vidéos, création de deck, tableaux, questions). Un échec d’outil est renvoyé au modèle comme résultat pour qu’il continue ; seule une requête au modèle de texte en échec termine le tour. L’arrêt conserve le texte déjà écrit comme contexte du tour suivant.
-- **Présentations :** `create_deck` → `add_slide` → `add_table` → `finish_deck`, avec un aperçu page par page dans l’espace de travail. L’export est un OOXML natif `.pptx` ; les zones de texte, les images et les tableaux restent modifiables dans PowerPoint / WPS. Un tableau par diapositive, jusqu’à 12 lignes × 8 colonnes et 500 caractères par cellule.
+- **Agent par étapes :** dans un même tour, il peut appeler plusieurs fois des outils (génération d’images, génération de vidéos, lecture de pages, questions). Un échec d’outil est renvoyé au modèle comme résultat pour qu’il continue ; seule une requête au modèle de texte en échec termine le tour. L’arrêt conserve le texte déjà écrit comme contexte du tour suivant.
 - **Votre propre service :** configurez les adresses de base, les modèles d’image et de conversation, le protocole (OpenAI Chat Completions / OpenAI Responses / Anthropic Messages) et, éventuellement, un proxy HTTP. Les modèles de conversation et d’image peuvent utiliser des services différents.
 - **États explicites :** échec d’envoi, résultat inconnu, génération en cours et échec de téléchargement sont distingués. Après un délai d’attente dépassé, une requête payante n’est jamais renvoyée automatiquement ; le résultat reste « inconnu » pour vous laisser vérifier.
 - **Six langues :** 中文, English, Français, Español, Русский et العربية, avec une mise en page de droite à gauche pour l’arabe.
@@ -39,8 +38,7 @@ Les paramètres disposent d’une page dédiée avec trois onglets : **Images / 
 | OpenAI Responses + appels d’outils | Implémenté en mode Agent (`/responses`) |
 | Anthropic Messages + appels d’outils | Implémenté en mode Agent |
 | Génération vidéo (envoi `videos` → interrogation `videos/{id}` → téléchargement `url` ou `videos/{id}/content`) | Implémentée ; envoi multipart par défaut, avec `id`/`task_id`, `status`/`task_status` et `url`/`video_url`/`data[0]` acceptés (pas encore testée sur une vraie passerelle) |
-| Boucle d’outils multi-étapes de l’Agent (`generate_image`, `generate_video`, `create_deck`, `add_slide`, `add_table`, `ask_user`, …) | Implémenté, jusqu’à 32 étapes par tour ; les échecs d’outils sont renvoyés au modèle comme résultats |
-| Export de présentation (`.pptx`, zones de texte / images / tableaux) | OOXML natif ; modifiable dans PowerPoint / WPS (ouverture sur appareil réel non testée) |
+| Boucle d’outils multi-étapes de l’Agent (`generate_image`, `generate_video`, `fetch_url`, `list_images`, `delete_image`, `ask_user`) | Implémenté, jusqu’à 32 étapes par tour ; les échecs d’outils sont renvoyés au modèle comme résultats |
 | WebFetch / `fetch_url` | Implémenté ; les pages reviennent en Markdown, les points d’accès DeepSeek les récupèrent côté serveur avec repli local ; pages http(s) publiques uniquement, adresses locales, privées et de liaison refusées |
 | Résultats OpenAI Images en SSE | Implémenté ; activation dans les options de compatibilité de l’API d’images |
 | Outil intégré `image_generation` de Responses | Non implémenté ; Agent utilise la fonction `generate_image` de l’application pour appeler l’API Images séparée |
@@ -77,8 +75,8 @@ Les paquets pour ordinateur **ne sont pas signés** : Windows SmartScreen indiqu
 ## Structure du projet
 
 ```text
-lib/core/    Stockage, modèles de données, adaptateurs API, état de l’application et écriture .pptx
-lib/ui/      Interface Galerie / Agent, page vidéo, espace de travail du deck et paramètres
+lib/core/    Stockage, modèles de données, options vidéo, adaptateurs API et état de l’application
+lib/ui/      Interface Galerie / Agent, page vidéo et paramètres
 lib/l10n/    Textes et tables de traduction en six langues
 platform/    Fichiers natifs propres au projet ajoutés à la sortie de flutter create
 scripts/     Génération des plateformes et des traductions
@@ -93,7 +91,6 @@ Les guides suivants sont actuellement en chinois :
 - [Images et galerie](../../docs/image-workflow.md) — API d’images, galerie et envoi des demandes
 - [Paramètres Agent](../../docs/agent-settings.md) — Onglets, changement de modèle, instructions et contexte personnalisés
 - [Capacités](../../docs/capabilities.md) — API prises en charge et gestion des échecs
-- [Tableaux de présentation](../../docs/deck-tables.md) — Modèle, export et limites
 
 ## Licence
 

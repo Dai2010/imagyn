@@ -5,9 +5,9 @@ import 'package:imagyn/core/studio.dart';
 
 import 'memory_store.dart';
 
-/// A store the deck tests can write to: generated pictures really land in it,
+/// A store the studio tests can write to: generated pictures really land in it,
 /// and an id that names nothing still resolves to null.
-class DeckStore extends MemoryStore {
+class FakeStore extends MemoryStore {
   final savedAssets = <String, Asset>{};
   final savedJobs = <String, ImageJob>{};
 
@@ -52,8 +52,8 @@ class DeckStore extends MemoryStore {
   }
 }
 
-class DeckStudio extends Studio {
-  DeckStudio([MemoryStore? store]) : super(store ?? DeckStore()) {
+class FakeStudio extends Studio {
+  FakeStudio([MemoryStore? store]) : super(store ?? FakeStore()) {
     onboarding = false;
     languageSetting = 'zh';
     config = const ServiceConfig(agentModel: 'agent', imageModel: 'image');
