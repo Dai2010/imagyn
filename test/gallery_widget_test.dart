@@ -200,7 +200,7 @@ void main() {
           parameters: const {'model': 'flare', 'size': '1024x1024'},
         ),
         Asset(
-          id: 'b',
+          id: 'red-fox-9f3c',
           path: 'b.png',
           mime: 'image/png',
           prompt: 'Red fox',
@@ -227,6 +227,11 @@ void main() {
       await tester.pump();
       expect(find.text('Blue whale'), findsOneWidget);
       expect(find.text('Red fox'), findsNothing);
+      expect(find.textContaining(' · 1'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '9f3c');
+      await tester.pump();
+      expect(find.text('Blue whale'), findsNothing);
+      expect(find.text('Red fox'), findsOneWidget);
       expect(find.textContaining(' · 1'), findsOneWidget);
       await tester.tap(find.byType(FilterChip));
       await tester.pump();

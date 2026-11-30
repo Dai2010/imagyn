@@ -41,7 +41,7 @@ class _GalleryViewState extends State<GalleryView> {
       if (favoritesOnly && !studio.favorites.contains(asset.id)) return false;
       if (query.isEmpty) return true;
       final model = asset.parameters['model'] ?? '';
-      return '${asset.prompt} $model'.toLowerCase().contains(query);
+      return '${asset.id} ${asset.prompt} $model'.toLowerCase().contains(query);
     }).toList();
   }
 
@@ -52,7 +52,7 @@ class _GalleryViewState extends State<GalleryView> {
       if (filter != 'all' && filter != job.state) return false;
       if (query.isEmpty) return true;
       final model = job.record['model'] ?? '';
-      return '${job.prompt} $model'.toLowerCase().contains(query);
+      return '${job.id} ${job.prompt} $model'.toLowerCase().contains(query);
     }).toList();
   }
 
