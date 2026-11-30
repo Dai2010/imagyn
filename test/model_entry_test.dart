@@ -106,7 +106,7 @@ void main() {
     });
 
     test('an unknown service gets no presets rather than the chat ones', () {
-      expect(providersOf('deck'), isEmpty);
+      expect(providersOf('unknown'), isEmpty);
     });
   });
 }

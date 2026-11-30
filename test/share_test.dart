@@ -6,11 +6,11 @@ import 'package:imagyn/core/models.dart';
 import 'package:imagyn/core/studio.dart';
 import 'package:path/path.dart' as p;
 
-import 'support/deck_studio.dart';
+import 'support/fake_studio.dart';
 
 /// MemoryStore implements LocalStore through noSuchMethod, so a test that
 /// really writes a file needs the two members the share path uses.
-class _ShareStore extends DeckStore {
+class _ShareStore extends FakeStore {
   _ShareStore(this._root);
   final Directory _root;
   @override
@@ -64,27 +64,4 @@ void main() {
     expect(shared.single.subject, isNull);
   });
 
-  test('sharing a deck writes the pptx before handing it over', () async {
-    final deck = Deck(
-      id: 'd1',
-      title: '分享演示',
-      backgroundImageId: null,
-      slides: [
-        const Slide(title: '第一页', bullets: ['要点']),
-      ],
-    );
-
-    await studio.shareDeck(deck);
-
-    expect(shared, hasLength(1));
-    expect(shared.single.subject, '分享演示');
-    expect(shared.single.path, endsWith('分享演示.pptx'));
-    final file = File(shared.single.path);
-    expect(await file.exists(), isTrue);
-    expect(await file.length(), greaterThan(0));
-    // The same bytes the export writes, so the sheet can open them in any
-    // presentation app.
-    final head = await file.openRead(0, 2).first;
-    expect(String.fromCharCodes(head), 'PK');
-  });
 }
