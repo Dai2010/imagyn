@@ -24,11 +24,23 @@ Future<void> main() async {
     final studio = Studio(await LocalStore.open());
     await studio.initialize();
     runApp(ImagynApp(studio: studio, frame: frame));
-  } catch (_) {
-    runApp(MaterialApp(builder: frame, localizationsDelegates: GlobalMaterialLocalizations.delegates,
+  } catch (error, stack) {
+    debugPrint('Imagyn startup failed (${error.runtimeType})\n$stack');
+    runApp(MaterialApp(
+      builder: frame,
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: Strings.locales,
-      home: Builder(builder: (context) => Scaffold(body: Center(child: Padding(
-        padding: const EdgeInsets.all(32), child: Text(Strings.of(context).t('error'))))))));
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Text(Strings.of(context).t('startupFailed')),
+            ),
+          ),
+        ),
+      ),
+    ));
   }
 }
 

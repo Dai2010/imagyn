@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:imagyn/core/models.dart';
 import 'package:imagyn/core/studio.dart';
@@ -67,6 +68,13 @@ class StateStore extends MemoryStore {
   }
 }
 
+class LockedStore extends StateStore {
+  @override
+  Future<String> imageKey() async {
+    throw PlatformException(code: 'Libsecret error');
+  }
+}
+
 Asset image(String id) => Asset(
   id: id,
   path: 'assets/$id.png',
@@ -76,6 +84,28 @@ Asset image(String id) => Asset(
 );
 
 void main() {
+  test('a locked keyring still allows browsing local history', () async {
+    final store = LockedStore();
+    store.savedAssets['existing'] = image('existing');
+    final studio = Studio(store);
+    addTearDown(studio.dispose);
+
+    await studio.initialize();
+    expect(studio.ready, isTrue);
+    expect(studio.gallery.single.id, 'existing');
+    expect([studio.key, studio.imageKey, studio.videoKey], ['', '', '']);
+    await expectLater(
+      studio.saveSettings(studio.config, '', '', '', 'system', 'dark', false),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          'keyringUnavailable',
+        ),
+      ),
+    );
+  });
+
   test(
     'startup restores the same latest image as switching conversations',
     () async {
