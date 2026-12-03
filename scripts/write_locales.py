@@ -3,6 +3,22 @@ from pathlib import Path
 
 languages = ['en', 'zh', 'fr', 'es', 'ru', 'ar']
 rows = {
+'startupFailed': [
+    'Imagyn could not start. See the terminal log.',
+    '映想启动失败。请查看终端日志。',
+    'Imagyn n’a pas pu démarrer. Consultez le journal du terminal.',
+    'Imagyn no pudo iniciarse. Consulta el registro del terminal.',
+    'Не удалось запустить Imagyn. Подробности в журнале терминала.',
+    'تعذّر بدء Imagyn. راجع سجل الطرفية.',
+],
+'keyringUnavailable': [
+    'To save settings, enable or unlock the system keyring and restart Imagyn.',
+    '要保存设置，请先启用或解锁系统钥匙环，然后重启映想。',
+    'Pour enregistrer les réglages, activez ou déverrouillez le trousseau système et redémarrez Imagyn.',
+    'Para guardar los ajustes, activa o desbloquea el llavero del sistema y reinicia Imagyn.',
+    'Чтобы сохранить настройки, включите или разблокируйте системную связку ключей и перезапустите Imagyn.',
+    'لحفظ الإعدادات، فعّل حلقة مفاتيح النظام أو افتح قفلها ثم أعد تشغيل Imagyn.',
+],
 'minimize': ['Minimize','最小化','Réduire','Minimizar','Свернуть','تصغير'],
 'maximize': ['Maximize','最大化','Agrandir','Maximizar','Развернуть','تكبير'],
 'restoreWindow': ['Restore','还原','Restaurer','Restaurar','Восстановить','استعادة'],
