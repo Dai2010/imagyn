@@ -848,11 +848,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     },
                     child: const SizedBox.shrink(),
                   ),
-                  if (widget.studio.keyringUnavailable)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: Text(s.t('keyringUnavailable')),
-                    ),
                   if (_module == null) _entries(),
                   if (_module == 0)
                     _section('imageConnection', [
