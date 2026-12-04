@@ -652,6 +652,16 @@ class Studio extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Drops the reference images of one composer. The images themselves stay in
+  /// the Gallery; only the draft loses them.
+  void clearReferences(bool agent) {
+    if (busy) return;
+    final refs = agent ? agentRefs : galleryRefs;
+    if (refs.isEmpty) return;
+    refs.clear();
+    notifyListeners();
+  }
+
   void useReference(Asset asset, bool agent) {
     if (busy) return;
     if (agent) {

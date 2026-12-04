@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +14,9 @@ import 'package:imagyn/ui/image_options.dart';
 import 'package:imagyn/ui/settings.dart';
 
 class UnusedStore implements LocalStore {
+  @override
+  File file(Asset asset) => File(asset.path);
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -258,5 +263,43 @@ void main() {
     );
     // 给预加载区域留足余量，同时检测整表遍历。
     expect(gallery.reads, inExclusiveRange(0, 100));
+  });
+
+  testWidgets('new canvas drops the draft and reopens the start screen', (
+    tester,
+  ) async {
+    final directory = Directory.systemTemp.createTempSync('imagyn-canvas');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File('${directory.path}/done.png')
+      ..writeAsBytesSync(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+        ),
+      );
+    final asset = Asset(
+      id: 'done',
+      path: file.path,
+      mime: 'image/png',
+      prompt: 'previous work',
+      createdAt: DateTime(2026),
+    );
+    final studio = ComposerStudio()
+      ..gallery = [asset]
+      ..galleryRefs = [asset];
+    await tester.pumpWidget(ImagynApp(studio: studio));
+    await tester.tap(find.byKey(const ValueKey('homeCreate')));
+    await tester.pumpAndSettle();
+    final input = find.widgetWithText(TextField, '描述你想画的内容……');
+    await tester.enterText(input, 'draft prompt');
+    expect(find.text('previous work'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('newCanvas')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+    expect(studio.galleryRefs, isEmpty);
+    expect(find.text('previous work'), findsNothing);
+    expect(find.text('开启灵感创作'), findsOneWidget);
+    // A new canvas hides earlier work; it does not delete it.
+    expect(studio.gallery, hasLength(1));
+    expect(tester.takeException(), isNull);
   });
 }

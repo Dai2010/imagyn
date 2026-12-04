@@ -30,6 +30,10 @@ class _StudioShellState extends State<StudioShell> {
   final _galleryPrompt = TextEditingController();
   final _agentPrompt = TextEditingController();
 
+  /// True after "new canvas": the create page shows the starting screen again
+  /// even though the Gallery still holds earlier work.
+  bool _freshCanvas = false;
+
   Studio get studio => widget.studio;
   Strings get s => Strings.of(context);
 
@@ -236,13 +240,20 @@ class _StudioShellState extends State<StudioShell> {
             ),
           ),
           const Spacer(),
-          if (_page == 0)
+          if (_page == 0) ...[
+            IconButton(
+              key: const ValueKey('newCanvas'),
+              tooltip: s.t('newCanvas'),
+              onPressed: studio.busy ? null : () => _guard(_newCanvas),
+              icon: const Icon(Icons.add_rounded, size: 20),
+            ),
             IconButton(
               key: const ValueKey('videoPage'),
               tooltip: s.t('video'),
               onPressed: () => _switch(2),
               icon: const Icon(Icons.movie_outlined, size: 20),
             ),
+          ],
           if (_page == 1) ...[
             IconButton(
               tooltip: s.t('history'),
@@ -498,7 +509,9 @@ class _StudioShellState extends State<StudioShell> {
   /// lives in the library page, so neither screen carries the other's
   /// controls.
   Widget _create() {
-        final asset = studio.gallery.isEmpty ? null : studio.gallery.first;
+        final asset = _freshCanvas || studio.gallery.isEmpty
+                ? null
+                : studio.gallery.first;
         if (asset == null) {
                 return Center(
                         key: const ValueKey('create'),
@@ -582,6 +595,7 @@ class _StudioShellState extends State<StudioShell> {
     onAction: _assetAction,
     onReuse: (prompt, options) {
       _galleryPrompt.text = prompt;
+      setState(() => _freshCanvas = false);
       _guard(() => studio.setImageOptions(options));
     },
   );
@@ -1358,7 +1372,14 @@ class _StudioShellState extends State<StudioShell> {
                                   text,
                                   agent,
                                   studio.imageOptions,
-                                  onAccepted: controller.clear,
+                                  onAccepted: () {
+                                    controller.clear();
+                                    // A submitted prompt replaces the blank
+                                    // canvas with whatever this request makes.
+                                    if (!agent && _freshCanvas) {
+                                      setState(() => _freshCanvas = false);
+                                    }
+                                  },
                                 );
                                 if (agent) _restoreDraft();
                               }),
@@ -1580,6 +1601,19 @@ class _StudioShellState extends State<StudioShell> {
     _restoreDraft();
   });
 
+  /// Starts a blank canvas: the prompt, its references and a style reused from
+  /// an earlier job are dropped, while the Gallery and the size/count choices
+  /// stay as they are.
+  Future<void> _newCanvas() async {
+    if (studio.busy) return;
+    _galleryPrompt.clear();
+    studio.clearReferences(false);
+    setState(() => _freshCanvas = true);
+    if (studio.imageOptions.style.isNotEmpty) {
+      await studio.setImageOptions(studio.imageOptions.copyWith(style: ''));
+    }
+  }
+
   /// Text queued during a turn that ended by asking a question, failing or
   /// being stopped goes back into the composer instead of being sent.
   void _restoreDraft() {
@@ -1760,6 +1794,7 @@ class _StudioShellState extends State<StudioShell> {
   Future<void> _assetAction(String action, Asset asset) async {
     if (action == 'reuse') {
       _galleryPrompt.text = asset.prompt;
+      _freshCanvas = false;
       _switch(0);
       await _guard(
         () => studio.setImageOptions(ImageOptions.fromJson(asset.parameters)),
@@ -1795,6 +1830,7 @@ class _StudioShellState extends State<StudioShell> {
       await _guard(() => studio.deleteAsset(asset));
     } else {
       studio.useReference(asset, action == 'agent');
+      if (action != 'agent') _freshCanvas = false;
       _switch(action == 'agent' ? 1 : 0);
     }
   }
