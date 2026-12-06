@@ -286,6 +286,13 @@ void main() {
     final studio = ComposerStudio()
       ..gallery = [asset]
       ..galleryRefs = [asset];
+    // Tall enough for the create page's image and its prompt to both be laid
+    // out. At the default 800x600 the composer takes most of the column and
+    // the quote sits past the list's cache extent, so it is never built.
+    tester.view.physicalSize = const Size(360, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(ImagynApp(studio: studio));
     await tester.tap(find.byKey(const ValueKey('homeCreate')));
     await tester.pumpAndSettle();
