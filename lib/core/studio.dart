@@ -34,7 +34,6 @@ class Studio extends ChangeNotifier {
   /// keys. Kept separate from the locale the app is actually rendering in.
   String languageSetting = 'system';
   bool ready = false, onboarding = true, busy = false, reduceMotion = false;
-  bool keyringUnavailable = false;
   String? error;
 
   /// The raw reason behind [error] — an HTTP status plus a body snippet — so a
@@ -250,18 +249,9 @@ class Studio extends ChangeNotifier {
 
   Future<void> initialize() async {
     config = await store.config();
-    try {
-      key = await store.apiKey();
-      imageKey = await store.imageKey();
-      videoKey = await store.videoKey();
-      keyringUnavailable = false;
-    } on PlatformException catch (error) {
-      if (error.code != 'Libsecret error') rethrow;
-      key = '';
-      imageKey = '';
-      videoKey = '';
-      keyringUnavailable = true;
-    }
+    key = await store.apiKey();
+    imageKey = await store.imageKey();
+    videoKey = await store.videoKey();
     final storedLanguage = await store.setting('language') ?? 'system';
     languageSetting =
         storedLanguage == 'system' || Strings.isSupported(storedLanguage)
@@ -482,8 +472,6 @@ class Studio extends ChangeNotifier {
     bool motion,
   ) async {
     if (busy) return;
-    // 表单还没有读到原有密钥，此时保存会把它们覆盖为空值。
-    if (keyringUnavailable) throw const FormatException('keyringUnavailable');
     if (value.baseUrl.isNotEmpty) value.endpoint('models');
     if (value.imageBaseUrl.isNotEmpty) value.imageEndpoint('models');
     if (value.videoBaseUrl.isNotEmpty) value.videoEndpoint('models');
