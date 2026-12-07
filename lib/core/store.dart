@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -10,17 +11,49 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 
 import 'models.dart';
 
+/// Where the API keys are kept. The real one is the system keychain; tests
+/// substitute this so both the keychain and the fallback paths can be driven
+/// without a desktop session.
+abstract class SecretBackend {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+}
+
+class KeychainSecrets implements SecretBackend {
+  const KeychainSecrets();
+  static const _storage = FlutterSecureStorage();
+
+  @override
+  Future<String?> read(String key) => _storage.read(key: key);
+
+  @override
+  Future<void> write(String key, String value) =>
+      _storage.write(key: key, value: value);
+}
+
 class LocalStore {
-  LocalStore._(this.root, this.db);
+  LocalStore._(this.root, this.db, this._secrets);
   final Directory root;
   final Database db;
-  final _secure = const FlutterSecureStorage();
+  final SecretBackend _secrets;
   int _sequence = 0;
 
+  /// Set after the first keychain failure. A locked or missing keyring then
+  /// costs one failed call per run instead of one per key, and every later
+  /// read and write goes straight to the fallback file.
+  bool _keychainDown = false;
+
+  File get _fallback => File(p.join(root.path, 'keys.json'));
+
   static Future<LocalStore> open() async {
-    final root = Directory(
-      p.join((await getApplicationSupportDirectory()).path, 'imagyn'),
-    );
+    final base = await getApplicationSupportDirectory();
+    return openIn(Directory(p.join(base.path, 'imagyn')));
+  }
+
+  static Future<LocalStore> openIn(
+    Directory root, {
+    SecretBackend? secrets,
+  }) async {
     await root.create(recursive: true);
     await Directory(p.join(root.path, 'assets')).create(recursive: true);
     if (Platform.isLinux || Platform.isWindows) {
@@ -45,7 +78,7 @@ class LocalStore {
         );
       },
     );
-    return LocalStore._(root, db);
+    return LocalStore._(root, db, secrets ?? const KeychainSecrets());
   }
 
   String newId() => '${DateTime.now().microsecondsSinceEpoch}-${_sequence++}';
@@ -69,16 +102,87 @@ class LocalStore {
     String imageKey,
     String videoKey,
   ) async {
-    await _secure.write(key: 'api_key', value: key);
-    await _secure.write(key: 'image_key', value: imageKey);
-    await _secure.write(key: 'video_key', value: videoKey);
+    await _saveSecrets({
+      'api_key': key,
+      'image_key': imageKey,
+      'video_key': videoKey,
+    });
     await setSetting('service', jsonEncode(config.toJson()));
     await setSetting('onboardingVersion', '1');
   }
 
-  Future<String> apiKey() async => await _secure.read(key: 'api_key') ?? '';
-  Future<String> imageKey() async => await _secure.read(key: 'image_key') ?? '';
-  Future<String> videoKey() async => await _secure.read(key: 'video_key') ?? '';
+  Future<String> apiKey() async => await _readSecret('api_key');
+  Future<String> imageKey() async => await _readSecret('image_key');
+  Future<String> videoKey() async => await _readSecret('video_key');
+
+  /// Reads a key from the keychain, falling back to the file written when no
+  /// keychain is reachable — a locked or missing Secret Service on Linux. A
+  /// value in the file is used only when the keychain has nothing, so keys
+  /// saved while the keychain works never come from the file.
+  Future<String> _readSecret(String key) async {
+    if (!_keychainDown) {
+      try {
+        final value = await _secrets.read(key);
+        if (value != null && value.isNotEmpty) return value;
+      } on PlatformException {
+        _keychainDown = true;
+      }
+    }
+    return (await _fallbackSecrets())[key] ?? '';
+  }
+
+  /// Writes the three keys as a group: a keychain that fails halfway would
+  /// otherwise leave one key in the keychain and the rest nowhere.
+  Future<void> _saveSecrets(Map<String, String> values) async {
+    if (!_keychainDown) {
+      try {
+        for (final entry in values.entries) {
+          await _secrets.write(entry.key, entry.value);
+        }
+        await _writeFallbackSecrets(const {});
+        return;
+      } on PlatformException {
+        _keychainDown = true;
+      }
+    }
+    await _writeFallbackSecrets({...await _fallbackSecrets(), ...values});
+  }
+
+  Future<Map<String, String>> _fallbackSecrets() async {
+    final file = _fallback;
+    if (!await file.exists()) return {};
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map) return {};
+      return {
+        for (final entry in decoded.entries)
+          if (entry.value is String) '${entry.key}': entry.value as String,
+      };
+    } on FormatException {
+      return {};
+    }
+  }
+
+  Future<void> _writeFallbackSecrets(Map<String, String> values) async {
+    final file = _fallback;
+    if (values.isEmpty) {
+      if (await file.exists()) await file.delete();
+      return;
+    }
+    final temp = File('${file.path}.partial');
+    await temp.writeAsString(jsonEncode(values), flush: true);
+    if (!Platform.isWindows) {
+      // With no keychain this file is the only copy of the keys, so keep it
+      // out of reach of other local accounts.
+      try {
+        await Process.run('chmod', ['600', temp.path]);
+      } on ProcessException {
+        // No chmod on this system; the app directory's own permissions still
+        // apply.
+      }
+    }
+    await temp.rename(file.path);
+  }
 
   Future<Asset> saveAsset(
     Uint8List bytes, {
