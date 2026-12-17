@@ -114,6 +114,10 @@ class LocalStore {
   Future<String> apiKey() async => await _readSecret('api_key');
   Future<String> imageKey() async => await _readSecret('image_key');
   Future<String> videoKey() async => await _readSecret('video_key');
+  Future<String> channelKey(String channelId) async =>
+      await _readSecret('channel:$channelId');
+  Future<void> saveChannelKey(String channelId, String value) async =>
+      await _saveSecrets({'channel:$channelId': value});
 
   /// Reads a key from the keychain, falling back to the file written when no
   /// keychain is reachable — a locked or missing Secret Service on Linux. A

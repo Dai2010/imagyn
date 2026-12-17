@@ -9,6 +9,8 @@ import '../core/providers.dart';
 import '../core/studio.dart';
 import '../l10n/strings.dart';
 import 'agent_options.dart';
+import 'api_guide_sheet.dart';
+import 'channel_hub.dart';
 import 'visuals.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -329,24 +331,80 @@ class _SettingsPageState extends State<SettingsPage> {
   /// was typed; this shows what it resolves to, which is where a doubled `/v1`
   /// or a missing path becomes visible — before the first failed request rather
   /// than after it.
-  Widget _endpointPreview(TextEditingController c, {String path = ''}) {
+  bool _isBareDomainUrl(String raw) {
+        final trimmed = raw.trim().replaceFirst(RegExp(r'/+$'), '');
+        if (trimmed.isEmpty) return false;
+        final uri = Uri.tryParse(trimmed);
+        if (uri == null || !['http', 'https'].contains(uri.scheme)) return false;
+        if (uri.host.isEmpty) return false;
+        return uri.path.isEmpty || uri.path == '/';
+  }
+
+  Widget _endpointPreview(
+        TextEditingController c, {
+        String path = '',
+        TextEditingController? fallback,
+  }) {
         final scheme = Theme.of(context).colorScheme;
-        final host = c.text.trim().replaceFirst(RegExp(r'/+$'), '');
+        final typed = c.text.trim().replaceFirst(RegExp(r'/+$'), '');
+        final inherited = fallback?.text.trim().replaceFirst(RegExp(r'/+$'), '') ?? '';
+        final host = typed.isNotEmpty ? typed : inherited;
         final suffix = path.isEmpty ? '' : '/$path';
+        final bare = _isBareDomainUrl(typed);
         return Padding(
                 padding: const EdgeInsets.only(bottom: 14),
-                child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                        decoration: BoxDecoration(
-                                color: scheme.surfaceContainerHighest.withValues(alpha: .6),
-                                borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                                '${s.t('preview')}: ${host.isEmpty ? '—' : '$host$suffix'}',
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
-                                textDirection: TextDirection.ltr,
-                        ),
+                child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                                Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                                        decoration: BoxDecoration(
+                                                color: scheme.surfaceContainerHighest.withValues(alpha: .6),
+                                                borderRadius: BorderRadius.circular(12),
+                                        ),
+                                        child: Text(
+                                                '${s.t('preview')}: ${host.isEmpty ? '—' : '$host$suffix'}',
+                                                style: Theme.of(context).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+                                                textDirection: TextDirection.ltr,
+                                        ),
+                                ),
+                                if (bare)
+                                        Padding(
+                                                padding: const EdgeInsets.only(top: 8),
+                                                child: Container(
+                                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                                        decoration: BoxDecoration(
+                                                                color: const Color(0xFFF6BE4F).withValues(alpha: 0.15),
+                                                                borderRadius: BorderRadius.circular(12),
+                                                                border: Border.all(
+                                                                        color: const Color(0xFFF6BE4F).withValues(alpha: 0.4),
+                                                                ),
+                                                        ),
+                                                        child: Row(
+                                                                children: [
+                                                                        Expanded(
+                                                                                child: Text(
+                                                                                        s.t('missingV1Warning'),
+                                                                                        style: Theme.of(context).textTheme.bodySmall,
+                                                                                ),
+                                                                        ),
+                                                                        const SizedBox(width: 8),
+                                                                        FilledButton.tonal(
+                                                                                style: FilledButton.styleFrom(
+                                                                                        visualDensity: VisualDensity.compact,
+                                                                                        shape: const StadiumBorder(),
+                                                                                ),
+                                                                                onPressed: () => setState(() {
+                                                                                        c.text = '$typed/v1';
+                                                                                }),
+                                                                                child: Text(s.t('appendV1')),
+                                                                        ),
+                                                                ],
+                                                        ),
+                                                ),
+                                        ),
+                        ],
                 ),
         );
   }
@@ -636,7 +694,62 @@ class _SettingsPageState extends State<SettingsPage> {
   }
   /// One module as a card: each connection reads as its own unit instead of
   /// one long form, and the icon says which service it is at a glance.
-  Widget _section(String label, List<Widget> children) => Padding(
+  Widget _guideTriggerButton({String tab = 'relay'}) => FilledButton.tonalIcon(
+        style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                shape: const StadiumBorder(),
+        ),
+        onPressed: () => showApiGuideSheet(context, initialTab: tab),
+        icon: const Icon(Icons.help_outline_rounded, size: 16),
+        label: Text(s.t('beginnerGuideBtn')),
+  );
+
+  Widget _onboardingTipBanner({String tab = 'relay'}) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => showApiGuideSheet(context, initialTab: tab),
+                child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                                color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.11),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3),
+                                ),
+                        ),
+                        child: Row(
+                                children: [
+                                        Icon(
+                                                Icons.school_outlined,
+                                                size: 18,
+                                                color: Theme.of(context).colorScheme.primary,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                                child: Text(
+                                                        s.t('beginnerGuideBanner'),
+                                                        style: Theme.of(context).textTheme.bodySmall,
+                                                ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Icon(
+                                                Icons.chevron_right_rounded,
+                                                size: 18,
+                                                color: Theme.of(context).colorScheme.primary,
+                                        ),
+                                ],
+                        ),
+                ),
+        ),
+  );
+
+  Widget _section(
+        String label,
+        List<Widget> children, {
+        Widget? trailing,
+  }) => Padding(
         padding: const EdgeInsets.only(bottom: 20),
         child: StudioSurface(
                 child: Padding(
@@ -656,6 +769,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                                                         ),
                                                                 ),
                                                         ),
+                                                        if (trailing != null) trailing,
                                                 ],
                                         ),
                                         const SizedBox(height: 16),
@@ -745,6 +859,13 @@ class _SettingsPageState extends State<SettingsPage> {
   /// set up" without opening anything.
   Widget _entries() {
         final c = widget.studio.config;
+        final readyChannels = widget.studio.channels
+                .where(widget.studio.isChannelConfigured)
+                .length;
+        final channelSubtitle = s
+                .t('channelsCountSummary')
+                .replaceAll('{total}', '${widget.studio.channels.length}')
+                .replaceAll('{ready}', '$readyChannels');
         final List<(int, String, IconData, String?)> rows = [
                 (0, 'gallery', Icons.grid_view_rounded, _summary(c.imageModel)),
                 (1, 'agent', Icons.forum_rounded, _summary(c.agentModel)),
@@ -754,6 +875,31 @@ class _SettingsPageState extends State<SettingsPage> {
         ];
         return Column(
                 children: [
+                        Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: StudioSurface(
+                                        child: ListTile(
+                                                key: const ValueKey('openChannelsHub'),
+                                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                                leading: _iconBubble(Icons.dns_outlined),
+                                                title: Text(
+                                                        s.t('channelsAndModels'),
+                                                        style: const TextStyle(fontWeight: FontWeight.w600),
+                                                ),
+                                                subtitle: Text(
+                                                        channelSubtitle,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                ),
+                                                trailing: const Icon(Icons.chevron_right_rounded),
+                                                onTap: () => Navigator.of(context).push(
+                                                        MaterialPageRoute<void>(
+                                                                builder: (_) => ChannelHubPage(studio: widget.studio),
+                                                        ),
+                                                ),
+                                        ),
+                                ),
+                        ),
                         for (final row in rows)
                                 Padding(
                                         padding: const EdgeInsets.only(bottom: 12),
@@ -850,16 +996,25 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   if (_module == null) _entries(),
                   if (_module == 0)
-                    _section('imageConnection', [
-                      _builtinPicker('image', _imageBase),
-                      _field(
-                        _imageBase,
-                        'imageEndpoint',
-                        url: true,
-                        hint: 'https://…/v1',
-                        onChanged: (_) => setState(() {}),
-                      ),
-                      _endpointPreview(_imageBase),
+                    _section(
+                      'imageConnection',
+                      [
+                        if (_imageBase.text.trim().isEmpty &&
+                            _base.text.trim().isEmpty)
+                          _onboardingTipBanner(tab: 'relay'),
+                        _builtinPicker('image', _imageBase),
+                        _field(
+                          _imageBase,
+                          'imageEndpoint',
+                          url: true,
+                          hint: 'https://…/v1',
+                          onChanged: (_) => setState(() {}),
+                        ),
+                        _endpointPreview(
+                          _imageBase,
+                          path: 'images/generations',
+                          fallback: _base,
+                        ),
                       _field(_imageKey, 'imageKey', secret: true),
                       _modelSection('image', _imageModel),
                       DropdownButtonFormField<int>(
@@ -900,9 +1055,13 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ],
                       ),
-                    ]),
+                    ],
+                    trailing: _guideTriggerButton(tab: 'relay'),
+                  ),
                   if (_module == 4)
-                    _section('videoConnection', [
+                    _section(
+                      'videoConnection',
+                      [
                       Text(
                         s.t('videoConnectionNote'),
                         style: Theme.of(context).textTheme.bodySmall,
@@ -915,9 +1074,13 @@ class _SettingsPageState extends State<SettingsPage> {
                         hint: 'https://…/v1',
                       ),
                       _field(_videoKey, 'videoKey', secret: true),
-                    ]),
+                    ],
+                    trailing: _guideTriggerButton(tab: 'official'),
+                  ),
                   if (_module == 1)
-                    _section('connection', [
+                    _section(
+                      'connection',
+                      [
                       DropdownButtonFormField<ApiProtocol>(
                         isExpanded: true,
                         initialValue: _protocol,
@@ -990,7 +1153,9 @@ class _SettingsPageState extends State<SettingsPage> {
                           _checkButton('checkText', 'text', text: true),
                         ],
                       ),
-                    ]),
+                    ],
+                    trailing: _guideTriggerButton(tab: 'official'),
+                  ),
                   if (_module == 2)
                     _section('appearance', [
                       DropdownButtonFormField<String>(

@@ -51,21 +51,27 @@ class ServiceConfig {
       agentProfiles[agentModel] ?? const AgentOptions();
 
   ServiceConfig copyWith({
+    String? baseUrl,
+    ApiProtocol? protocol,
+    String? imageBaseUrl,
+    String? videoBaseUrl,
     String? agentModel,
     String? imageModel,
+    bool? imageStream,
+    bool? imageResponseB64,
     Map<String, AgentOptions>? agentProfiles,
   }) => ServiceConfig(
-    baseUrl: baseUrl,
-    protocol: protocol,
-    imageBaseUrl: imageBaseUrl,
-    videoBaseUrl: videoBaseUrl,
+    baseUrl: baseUrl ?? this.baseUrl,
+    protocol: protocol ?? this.protocol,
+    imageBaseUrl: imageBaseUrl ?? this.imageBaseUrl,
+    videoBaseUrl: videoBaseUrl ?? this.videoBaseUrl,
     imageModel: imageModel ?? this.imageModel,
     agentModel: agentModel ?? this.agentModel,
     vision: vision,
     maxReferences: maxReferences,
     proxy: proxy,
-    imageStream: imageStream,
-    imageResponseB64: imageResponseB64,
+    imageStream: imageStream ?? this.imageStream,
+    imageResponseB64: imageResponseB64 ?? this.imageResponseB64,
     streamAgent: streamAgent,
     agentProfiles: agentProfiles ?? this.agentProfiles,
   );

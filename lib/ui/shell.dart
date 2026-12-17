@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:gpt_markdown/gpt_markdown.dart' hide ImageStyle;
 
+import '../core/channels.dart';
 import '../core/models.dart';
 import '../core/studio.dart';
 import '../core/styles.dart';
@@ -1688,20 +1689,25 @@ class _StudioShellState extends State<StudioShell> {
             color: scheme.primary,
           ),
           const SizedBox(width: 5),
-          Text(
-            model.isEmpty
-                ? s.t(agent ? 'agentModel' : 'imageModel')
-                : model,
-            maxLines: 1,
+          Builder(
+            builder: (_) {
+              final chan = studio.activeChannelFor(
+                agent ? ChannelModelRole.chat : ChannelModelRole.image,
+              );
+              final label = model.isEmpty
+                  ? s.t(agent ? 'agentModel' : 'imageModel')
+                  : (chan != null && studio.isChannelConfigured(chan)
+                        ? '${chan.name} · $model'
+                        : model);
+              return Text(label, maxLines: 1, overflow: TextOverflow.ellipsis);
+            },
           ),
-          if (MediaQuery.sizeOf(context).width >= 840) ...[
-            const SizedBox(width: 4),
-            Icon(
-              Icons.keyboard_arrow_down_rounded,
-              size: 15,
-              color: scheme.outline,
-            ),
-          ],
+          const SizedBox(width: 3),
+          Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 15,
+            color: scheme.outline,
+          ),
         ],
       ),
     );

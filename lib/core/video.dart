@@ -174,9 +174,15 @@ class VideoTask {
 /// Reads a task object from either the OpenAI shape (`id`, `status`) or the
 /// task-id shape gateways use (`task_id`, `status`, `url`).
 VideoTask parseVideoTask(Map<String, dynamic> json) {
+  final source = (json['id'] == null &&
+          json['task_id'] == null &&
+          json['data'] is Map)
+      ? Map<String, dynamic>.from(json['data'] as Map)
+      : json;
+
   String text(List<String> keys) {
     for (final key in keys) {
-      final value = json[key];
+      final value = source[key] ?? json[key];
       if (value is String && value.trim().isNotEmpty) return value.trim();
     }
     return '';
@@ -191,15 +197,22 @@ VideoTask parseVideoTask(Map<String, dynamic> json) {
     'in-progress' ||
     'processing' ||
     'generating' => 'running',
-    'completed' || 'succeeded' || 'success' || 'done' || 'finished' => 'done',
+    'completed' ||
+    'succeeded' ||
+    'succeed' ||
+    'success' ||
+    'done' ||
+    'finished' => 'done',
     'failed' || 'error' || 'cancelled' || 'canceled' || 'expired' => 'failed',
     _ => 'pending',
   };
   return VideoTask(
     id: id,
     state: state,
-    url: videoUrlOf(json),
-    message: videoMessageOf(json),
+    url: videoUrlOf(source),
+    message: videoMessageOf(source).isNotEmpty
+        ? videoMessageOf(source)
+        : videoMessageOf(json),
   );
 }
 
@@ -219,7 +232,7 @@ String videoUrlOf(Map<String, dynamic> json) {
       if (first is Map) return videoUrlOf(Map<String, dynamic>.from(first));
     }
   }
-  for (final key in ['content', 'result', 'video']) {
+  for (final key in ['content', 'result', 'task_result', 'video']) {
     final nested = json[key];
     if (nested is Map) {
       final found = videoUrlOf(Map<String, dynamic>.from(nested));
@@ -231,7 +244,7 @@ String videoUrlOf(Map<String, dynamic> json) {
 
 /// The service's own words about a failed task, when it sent any.
 String videoMessageOf(Map<String, dynamic> json) {
-  for (final key in ['fail_reason', 'error_message', 'message', 'detail']) {
+  for (final key in ['task_status_msg', 'fail_reason', 'error_message', 'message', 'detail']) {
     final value = json[key];
     if (value is String && value.trim().isNotEmpty) return value.trim();
   }
