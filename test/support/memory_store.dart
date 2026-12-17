@@ -3,6 +3,7 @@ import 'package:imagyn/core/store.dart';
 
 class MemoryStore implements LocalStore {
   final settings = <String, String>{'onboardingVersion': '1', 'language': 'zh'};
+  final channelSecrets = <String, String>{};
   final records = <String, List<ChatEntry>>{};
   ServiceConfig savedConfig = const ServiceConfig(
     agentModel: 'agent-a',
@@ -24,6 +25,13 @@ class MemoryStore implements LocalStore {
   Future<String> imageKey() async => '';
   @override
   Future<String> videoKey() async => '';
+  @override
+  Future<String> channelKey(String channelId) async =>
+      channelSecrets[channelId] ?? '';
+  @override
+  Future<void> saveChannelKey(String channelId, String value) async {
+    channelSecrets[channelId] = value;
+  }
   @override
   String newId() => 'session-${sequence++}';
   @override

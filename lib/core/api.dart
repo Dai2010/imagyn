@@ -428,10 +428,26 @@ class StudioApi {
     return result;
   }
 
-  /// Submits a video task and returns its id. The submit is multipart so the
-  /// optional first-frame image can travel with the prompt; the Seedance
-  /// parameters ride along as plain form fields, which a gateway that knows
-  /// them picks up and the others ignore.
+  String get _videoHost =>
+      (Uri.tryParse(
+                config.videoBaseUrl.trim().isNotEmpty
+                    ? config.videoBaseUrl.trim()
+                    : (config.imageBaseUrl.trim().isNotEmpty
+                          ? config.imageBaseUrl.trim()
+                          : config.baseUrl.trim()),
+              )?.host ??
+              '')
+          .toLowerCase();
+
+  bool get _isVolcengineArkVideo =>
+      _videoHost.endsWith('volces.com') ||
+      _videoHost.endsWith('volcengine.com');
+
+  bool get _isOfficialKlingVideo => _videoHost.endsWith('klingai.com');
+
+  /// Submits a video task and returns its id. Direct official Volcengine Ark
+  /// (Seedance) and official Kling AI endpoints expect JSON task payloads at
+  /// their native paths; generic OpenAI-compatible gateways receive multipart.
   Future<String> startVideo(
     String model,
     String prompt,
@@ -443,6 +459,95 @@ class StudioApi {
     options.validate();
     if (prompt.trim().isEmpty) throw const FormatException('emptyPrompt');
     if (model.trim().isEmpty) throw const FormatException('missingVideoModel');
+
+    if (_isVolcengineArkVideo) {
+      final flags = <String>[
+        '--ratio ${options.ratio}',
+        '--rs ${options.resolution}',
+        '--dur ${options.seconds}',
+        '--camerafixed ${options.cameraFixed}',
+        '--watermark ${options.watermark}',
+        if (options.seed >= 0) '--seed ${options.seed}',
+      ].join(' ');
+      final content = <Map<String, dynamic>>[
+        {'type': 'text', 'text': '$prompt $flags'},
+      ];
+      if (refs.isNotEmpty) {
+        final file = store.file(refs.first);
+        if (await file.length() > maxImageBytes) {
+          throw const FormatException('imageTooLarge');
+        }
+        final b64 = base64Encode(await file.readAsBytes());
+        content.add({
+          'type': 'image_url',
+          'image_url': {'url': 'data:${refs.first.mime};base64,$b64'},
+        });
+      }
+      final response = await dio.postUri<ResponseBody>(
+        config.videoEndpoint('contents/generations/tasks'),
+        data: jsonEncode({'model': model.trim(), 'content': content}),
+        options: Options(
+          headers: {...videoHeaders, 'content-type': 'application/json'},
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(minutes: 5),
+          validateStatus: (_) => true,
+        ),
+        cancelToken: cancel,
+      );
+      final stream = response.data!.stream;
+      final status = response.statusCode ?? 0;
+      if (status < 200 || status >= 300) {
+        throw await _httpFailure(status, stream);
+      }
+      final task = parseVideoTask(await _jsonBody(stream));
+      if (task.id.isEmpty) throw const FormatException('invalidVideoTask');
+      return task.id;
+    }
+
+    if (_isOfficialKlingVideo) {
+      final isI2v = refs.isNotEmpty;
+      final klingRatio = switch (options.ratio) {
+        '9:16' => '9:16',
+        '1:1' => '1:1',
+        _ => '16:9',
+      };
+      final payload = <String, dynamic>{
+        'model_name': model.trim(),
+        'prompt': prompt,
+        'aspect_ratio': klingRatio,
+        'duration': options.seconds <= 7 ? '5' : '10',
+      };
+      if (isI2v) {
+        final file = store.file(refs.first);
+        if (await file.length() > maxImageBytes) {
+          throw const FormatException('imageTooLarge');
+        }
+        payload['image'] = base64Encode(await file.readAsBytes());
+      }
+      final endpointPath = isI2v
+          ? 'v1/videos/image2video'
+          : 'v1/videos/text2video';
+      final response = await dio.postUri<ResponseBody>(
+        config.videoEndpoint(endpointPath),
+        data: jsonEncode(payload),
+        options: Options(
+          headers: {...videoHeaders, 'content-type': 'application/json'},
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(minutes: 5),
+          validateStatus: (_) => true,
+        ),
+        cancelToken: cancel,
+      );
+      final stream = response.data!.stream;
+      final status = response.statusCode ?? 0;
+      if (status < 200 || status >= 300) {
+        throw await _httpFailure(status, stream);
+      }
+      final task = parseVideoTask(await _jsonBody(stream));
+      if (task.id.isEmpty) throw const FormatException('invalidVideoTask');
+      return '${isI2v ? 'i2v' : 't2v'}:${task.id}';
+    }
+
     final fields = <String, dynamic>{
       'model': model.trim(),
       'prompt': prompt,
@@ -480,14 +585,27 @@ class StudioApi {
   }
 
   /// One poll of a submitted task. [path] is the one the submit used, so
-  /// `/videos/{id}` and `video/generations/{id}` both work.
+  /// `/videos/{id}`, Volcengine Ark tasks, and official Kling tasks all work.
   Future<VideoTask> pollVideo(
     String id,
     String path,
     CancelToken cancel,
   ) async {
+    final Uri pollUri;
+    if (_isVolcengineArkVideo) {
+      pollUri = config.videoEndpoint('contents/generations/tasks/$id');
+    } else if (_isOfficialKlingVideo) {
+      final isI2v = id.startsWith('i2v:');
+      final rawId = (id.startsWith('i2v:') || id.startsWith('t2v:'))
+          ? id.substring(4)
+          : id;
+      final sub = isI2v ? 'v1/videos/image2video' : 'v1/videos/text2video';
+      pollUri = config.videoEndpoint('$sub/$rawId');
+    } else {
+      pollUri = config.videoEndpoint('$path/$id');
+    }
     final response = await dio.getUri<ResponseBody>(
-      config.videoEndpoint('$path/$id'),
+      pollUri,
       options: Options(
         headers: videoHeaders,
         responseType: ResponseType.stream,

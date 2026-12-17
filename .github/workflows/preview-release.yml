@@ -3,7 +3,7 @@ name: 三端预览发布
 
 on:
   push:
-    branches: ['codex/preview6-release']
+    branches: ['preview/*', 'codex/preview6-release']
     tags: ['v*-preview*']
   workflow_dispatch:
 
@@ -12,13 +12,14 @@ permissions:
 
 env:
   FLUTTER_VERSION: '3.47.9'
-  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.3.0-preview6' }}
+  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.3.3-preview1' }}
 
 jobs:
   build:
     if: >-
       (github.ref_type == 'tag' && contains(github.ref_name, '-preview')) ||
-      github.ref == 'refs/heads/codex/preview6-release'
+      startsWith(github.ref, 'refs/heads/preview/') ||
+      github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -32,8 +33,6 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -102,8 +101,6 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -112,7 +109,16 @@ jobs:
         run: |
           (cd dist && sha256sum -- * > SHA256SUMS)
           {
-            if [[ "$RELEASE_TAG" == v0.3.0-preview6 ]]; then
+            if [[ "$RELEASE_TAG" == v0.3.3-preview1 ]]; then
+              cat <<'NOTES'
+          ## 本次预览更新（多渠道管理 + 官方购买入口 + 保姆级教程）
+
+          - 新增「模型与渠道」中心：支持自定义对话 / 生图 / 视频默认模型槽位，内置 DeepSeek 官网、可灵 Kling 视频官方 API、火山方舟 Seedance 官方购买与密钥直连通道。
+          - 升级主界面「选择模型」底部抽屉：支持顶部横向胶囊跨渠道切换 + 双列大圆角模型卡片 + 一键跳转管理模型。
+          - 自定义渠道支持模型勾选启用与「对话 / 生图 / 视频」用途切换、纯域名漏 `/v1` 智能拦截补全，并内置三场景保姆级 API 图文配置教程弹窗。
+          - 视频底层同步适配可灵官方与火山方舟 Seedance 原生 JSON 接口协议。
+          NOTES
+            elif [[ "$RELEASE_TAG" == v0.3.0-preview6 ]]; then
               cat <<'NOTES'
           ## 本次更新
 

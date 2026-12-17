@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 import '../l10n/strings.dart';
 import 'api.dart';
 import 'background.dart';
+import 'channels.dart';
 import 'failure.dart';
 import 'import.dart';
 import 'models.dart';
@@ -137,6 +138,13 @@ class Studio extends ChangeNotifier {
 
   /// Style packs the user wrote, in the order they were added.
   List<ImageStyle> customStyles = const [];
+
+  /// Configured official and custom API channels, plus per-role routing.
+  List<ApiChannel> channels = [
+    for (final spec in officialChannelSpecs) ApiChannel.fromOfficial(spec),
+  ];
+  Map<String, String> channelKeys = const {};
+  ChannelRouting channelRouting = const ChannelRouting();
   CancelToken? _cancel;
   StudioApi? _api;
   Map<String, dynamic> _conversationSettings = {};
@@ -286,6 +294,7 @@ class Studio extends ChangeNotifier {
       for (final service in modelServices) service: await _readModels(service),
     };
     await _seedModelLibrary();
+    await _initializeChannels();
     await _loadConversationSettings();
     await refresh();
     await _restoreAgentReferences();
@@ -505,6 +514,380 @@ class Studio extends ChangeNotifier {
 
   StudioApi get api =>
       StudioApi(activeConfig, key, imageKey, store, videoKey: videoKey);
+
+  String keyOfChannel(String channelId) => channelKeys[channelId] ?? '';
+
+  ApiChannel? channelById(String id) {
+    for (final channel in channels) {
+      if (channel.id == id) return channel;
+    }
+    return null;
+  }
+
+  bool isChannelConfigured(ApiChannel channel) =>
+      keyOfChannel(channel.id).trim().isNotEmpty &&
+      channel.baseUrl.trim().isNotEmpty;
+
+  ApiChannel? activeChannelFor(ChannelModelRole role) =>
+      channelById(channelRouting.channelIdOf(role));
+
+  Future<void> _initializeChannels() async {
+    final rawChannels = await store.setting('channels:v1');
+    final rawRouting = await store.setting('channelRouting:v1');
+    List<ApiChannel> loaded = [];
+    if (rawChannels != null && rawChannels.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawChannels);
+        if (decoded is List) {
+          loaded = [
+            for (final item in decoded)
+              if (item is Map)
+                ApiChannel.fromJson(Map<String, dynamic>.from(item)),
+          ];
+        }
+      } catch (_) {
+        loaded = [];
+      }
+    }
+
+    // Always ensure the three built-in official channels are present in order.
+    final byId = {for (final c in loaded) c.id: c};
+    final ordered = <ApiChannel>[
+      for (final spec in officialChannelSpecs)
+        byId.remove(spec.channelId) ?? ApiChannel.fromOfficial(spec),
+      ...byId.values.where((c) => !c.official),
+    ];
+
+    final loadedKeys = <String, String>{};
+    for (final channel in ordered) {
+      try {
+        final secret = await store.channelKey(channel.id);
+        if (secret.isNotEmpty) loadedKeys[channel.id] = secret;
+      } catch (_) {
+        // Test doubles that do not implement channelKey fall back cleanly.
+      }
+    }
+
+    ChannelRouting routing = rawRouting != null && rawRouting.trim().isNotEmpty
+        ? ChannelRouting.fromJson(
+            jsonDecode(rawRouting) as Map<String, dynamic>,
+          )
+        : const ChannelRouting();
+
+    // First-run migration from single-endpoint v0.3.2 config if needed.
+    if (rawChannels == null) {
+      final migrated = _migrateLegacyChannels(ordered, loadedKeys, routing);
+      channels = migrated.$1;
+      channelKeys = migrated.$2;
+      channelRouting = migrated.$3;
+      await _persistChannels();
+    } else {
+      channels = ordered;
+      channelKeys = Map.unmodifiable(loadedKeys);
+      channelRouting = routing;
+    }
+  }
+
+  (List<ApiChannel>, Map<String, String>, ChannelRouting)
+  _migrateLegacyChannels(
+    List<ApiChannel> base,
+    Map<String, String> keys,
+    ChannelRouting routing,
+  ) {
+    final list = List<ApiChannel>.of(base);
+    final secretMap = Map<String, String>.of(keys);
+    var route = routing;
+
+    String? matchOrAdd(
+      String url,
+      String secret,
+      ApiProtocol proto,
+      ChannelModelRole role,
+      String selectedModel,
+      List<ModelEntry> library,
+    ) {
+      final cleanUrl = url.trim();
+      final effectiveSecret = secret.trim().isNotEmpty
+          ? secret.trim()
+          : key.trim();
+      if (cleanUrl.isEmpty && selectedModel.trim().isEmpty) return null;
+      final host = (Uri.tryParse(cleanUrl)?.host ?? '').toLowerCase();
+
+      if (host.contains('deepseek.com')) {
+        if (effectiveSecret.isNotEmpty) {
+          secretMap['official:deepseek'] = effectiveSecret;
+        }
+        return 'official:deepseek';
+      }
+      if (host.endsWith('klingai.com')) {
+        if (effectiveSecret.isNotEmpty) {
+          secretMap['official:kling'] = effectiveSecret;
+        }
+        return 'official:kling';
+      }
+      if (host.endsWith('volces.com') || host.endsWith('volcengine.com')) {
+        if (effectiveSecret.isNotEmpty) {
+          secretMap['official:seedance'] = effectiveSecret;
+        }
+        return 'official:seedance';
+      }
+      if (cleanUrl.isEmpty) return null;
+
+      // Reuse an already-created custom channel when baseUrl + protocol match.
+      for (var i = 0; i < list.length; i++) {
+        final existing = list[i];
+        if (!existing.official &&
+            existing.baseUrl == cleanUrl &&
+            existing.protocol == proto) {
+          final mergedModels = <ChannelModelItem>[...existing.models];
+          for (final entry in library) {
+            if (!mergedModels.any((m) => m.id == entry.id)) {
+              mergedModels.add(
+                ChannelModelItem(
+                  id: entry.id,
+                  label: entry.alias,
+                  role: role,
+                ),
+              );
+            }
+          }
+          if (selectedModel.trim().isNotEmpty &&
+              !mergedModels.any((m) => m.id == selectedModel.trim())) {
+            mergedModels.add(
+              ChannelModelItem(id: selectedModel.trim(), role: role),
+            );
+          }
+          list[i] = existing.copyWith(models: mergedModels);
+          if (effectiveSecret.isNotEmpty &&
+              (secretMap[existing.id] ?? '').isEmpty) {
+            secretMap[existing.id] = effectiveSecret;
+          }
+          return existing.id;
+        }
+      }
+
+      final id = 'custom:${list.length}';
+      final label = host.isNotEmpty ? host : cleanUrl;
+      final items = <ChannelModelItem>[
+        for (final entry in library)
+          ChannelModelItem(id: entry.id, label: entry.alias, role: role),
+      ];
+      if (selectedModel.trim().isNotEmpty &&
+          !items.any((m) => m.id == selectedModel.trim())) {
+        items.add(ChannelModelItem(id: selectedModel.trim(), role: role));
+      }
+      list.add(
+        ApiChannel(
+          id: id,
+          name: label,
+          baseUrl: cleanUrl,
+          protocol: proto,
+          imageStream: config.imageStream,
+          imageResponseB64: config.imageResponseB64,
+          models: items,
+        ),
+      );
+      if (effectiveSecret.isNotEmpty) secretMap[id] = effectiveSecret;
+      return id;
+    }
+
+    final chatChan = matchOrAdd(
+      config.baseUrl,
+      key,
+      config.protocol,
+      ChannelModelRole.chat,
+      config.agentModel,
+      modelsOf('agent'),
+    );
+    if (chatChan != null) {
+      route = route.copyWith(
+        chatChannelId: chatChan,
+        chatModelId: config.agentModel,
+      );
+    }
+
+    final imgUrl = config.imageBaseUrl.trim().isNotEmpty
+        ? config.imageBaseUrl
+        : config.baseUrl;
+    final imgChan = matchOrAdd(
+      imgUrl,
+      imageKey,
+      ApiProtocol.openai,
+      ChannelModelRole.image,
+      config.imageModel,
+      modelsOf('image'),
+    );
+    if (imgChan != null) {
+      route = route.copyWith(
+        imageChannelId: imgChan,
+        imageModelId: config.imageModel,
+      );
+    }
+
+    final vidUrl = config.videoBaseUrl.trim().isNotEmpty
+        ? config.videoBaseUrl
+        : imgUrl;
+    final vidChan = matchOrAdd(
+      vidUrl,
+      videoKey,
+      ApiProtocol.openai,
+      ChannelModelRole.video,
+      videoModel,
+      modelsOf('video'),
+    );
+    if (vidChan != null) {
+      route = route.copyWith(
+        videoChannelId: vidChan,
+        videoModelId: videoModel,
+      );
+    }
+
+    return (list, Map.unmodifiable(secretMap), route);
+  }
+
+  Future<void> _persistChannels() async {
+    await store.setSetting(
+      'channels:v1',
+      jsonEncode([for (final c in channels) c.toJson()]),
+    );
+    await store.setSetting(
+      'channelRouting:v1',
+      jsonEncode(channelRouting.toJson()),
+    );
+    for (final entry in channelKeys.entries) {
+      try {
+        await store.saveChannelKey(entry.key, entry.value);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> upsertChannel(ApiChannel channel, {String? apiKey}) async {
+    final idx = channels.indexWhere((c) => c.id == channel.id);
+    final updated = List<ApiChannel>.of(channels);
+    if (idx >= 0) {
+      updated[idx] = channel;
+    } else {
+      updated.add(channel);
+    }
+    channels = updated;
+    if (apiKey != null) {
+      final nextKeys = Map<String, String>.of(channelKeys);
+      nextKeys[channel.id] = apiKey.trim();
+      channelKeys = Map.unmodifiable(nextKeys);
+    }
+    await _persistChannels();
+    await _syncActiveChannelEndpoints();
+    notifyListeners();
+  }
+
+  Future<void> deleteChannel(String channelId) async {
+    final target = channelById(channelId);
+    if (target == null || target.official) return;
+    channels = [
+      for (final c in channels)
+        if (c.id != channelId) c,
+    ];
+    final nextKeys = Map<String, String>.of(channelKeys)..remove(channelId);
+    channelKeys = Map.unmodifiable(nextKeys);
+    try {
+      await store.saveChannelKey(channelId, '');
+    } catch (_) {}
+    if (channelRouting.chatChannelId == channelId) {
+      channelRouting = channelRouting.copyWith(
+        chatChannelId: '',
+        chatModelId: '',
+      );
+    }
+    if (channelRouting.imageChannelId == channelId) {
+      channelRouting = channelRouting.copyWith(
+        imageChannelId: '',
+        imageModelId: '',
+      );
+    }
+    if (channelRouting.videoChannelId == channelId) {
+      channelRouting = channelRouting.copyWith(
+        videoChannelId: '',
+        videoModelId: '',
+      );
+    }
+    await _persistChannels();
+    notifyListeners();
+  }
+
+  Future<void> setRoutingMode(bool fixedDefault) async {
+    channelRouting = channelRouting.copyWith(fixedDefault: fixedDefault);
+    await _persistChannels();
+    notifyListeners();
+  }
+
+  /// Switches the active channel + model for [role] and immediately syncs the
+  /// underlying [ServiceConfig] and credentials so requests use that channel.
+  Future<void> selectChannelModel(
+    ChannelModelRole role,
+    String channelId,
+    String modelId,
+  ) async {
+    if (busy) return;
+    final channel = channelById(channelId);
+    if (channel == null) return;
+    final cleanModel = modelId.trim();
+    if (cleanModel.isEmpty) return;
+
+    channelRouting = channelRouting.withSelection(role, channelId, cleanModel);
+    await _persistChannels();
+    await _applyChannelToRuntime(role, channel, cleanModel);
+    notifyListeners();
+  }
+
+  Future<void> _syncActiveChannelEndpoints() async {
+    for (final role in ChannelModelRole.values) {
+      final chan = activeChannelFor(role);
+      final mod = channelRouting.modelIdOf(role);
+      if (chan != null && mod.isNotEmpty) {
+        await _applyChannelToRuntime(role, chan, mod);
+      }
+    }
+  }
+
+  Future<void> _applyChannelToRuntime(
+    ChannelModelRole role,
+    ApiChannel channel,
+    String modelId,
+  ) async {
+    final secret = keyOfChannel(channel.id).trim();
+    switch (role) {
+      case ChannelModelRole.chat:
+        config = config.copyWith(
+          baseUrl: channel.baseUrl.trim(),
+          protocol: channel.protocol,
+          agentModel: modelId,
+        );
+        if (secret.isNotEmpty) key = secret;
+        await store.saveConfig(config, key, imageKey, videoKey);
+        await _saveConversationSettings({
+          ..._conversationSettings,
+          'agentModel': modelId,
+        });
+      case ChannelModelRole.image:
+        config = config.copyWith(
+          imageBaseUrl: channel.baseUrl.trim(),
+          imageModel: modelId,
+          imageStream: channel.imageStream,
+          imageResponseB64: channel.imageResponseB64,
+        );
+        if (secret.isNotEmpty) imageKey = secret;
+        await store.saveConfig(config, key, imageKey, videoKey);
+        await _saveConversationSettings({
+          ..._conversationSettings,
+          'imageModel': modelId,
+        });
+      case ChannelModelRole.video:
+        config = config.copyWith(videoBaseUrl: channel.baseUrl.trim());
+        if (secret.isNotEmpty) videoKey = secret;
+        await store.saveConfig(config, key, imageKey, videoKey);
+        await setVideoModel(modelId);
+    }
+  }
 
   /// One-off model list for the video page, with its own short-lived client.
   Future<List<String>> fetchVideoModels() async {
