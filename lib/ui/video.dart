@@ -6,6 +6,7 @@ import '../core/styles.dart';
 import '../core/video.dart';
 import '../l10n/strings.dart';
 import 'model_picker.dart';
+import 'liquid_glass.dart';
 import 'visuals.dart';
 
 /// Video generation lives on a screen of its own rather than in the Gallery or
@@ -72,7 +73,7 @@ class _VideoPageState extends State<VideoPage> {
   /// video service: its `/models` list is the source of truth, the built-in
   /// presets are only a parameter reference.
   Future<void> _pickModel() async {
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showLiquidBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -109,7 +110,7 @@ class _VideoPageState extends State<VideoPage> {
                         minLines: 2,
                         maxLines: 5,
                         decoration: InputDecoration(
-                          hintText: s.t('prompt'),
+                          hintText: s.t('videoPrompt'),
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -302,7 +303,15 @@ class _VideoPageState extends State<VideoPage> {
     );
     if (widget.embedded) return body;
     return Scaffold(
-      appBar: AppBar(title: Text(s.t('video'))),
+      backgroundColor: LiquidUiScope.isAdvanced(context)
+          ? Colors.transparent
+          : null,
+      appBar: AppBar(
+        backgroundColor: LiquidUiScope.isAdvanced(context)
+            ? Colors.transparent
+            : null,
+        title: Text(s.t('video')),
+      ),
       body: body,
     );
   }

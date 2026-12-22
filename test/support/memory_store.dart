@@ -18,6 +18,15 @@ class MemoryStore implements LocalStore {
   }
 
   @override
+  Future<UiStyleMode> uiStyleMode() async =>
+      UiStyleModeCodec.parse(settings[LocalStore.uiStyleModeKey]);
+
+  @override
+  Future<void> saveUiStyleMode(UiStyleMode mode) async {
+    settings[LocalStore.uiStyleModeKey] = mode.wire;
+  }
+
+  @override
   Future<ServiceConfig> config() async => savedConfig;
   @override
   Future<String> apiKey() async => 'test-key';

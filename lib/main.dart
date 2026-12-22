@@ -9,6 +9,7 @@ import 'core/studio.dart';
 import 'l10n/strings.dart';
 import 'ui/graphite_frame.dart';
 import 'ui/shell.dart';
+import 'ui/liquid_glass.dart';
 import 'ui/visuals.dart';
 
 Future<void> main() async {
@@ -67,11 +68,15 @@ class ImagynApp extends StatelessWidget {
       themeMode: switch (studio.theme) {
         'light' => ThemeMode.light, 'dark' => ThemeMode.dark, _ => ThemeMode.system},
       theme: _lightTheme, darkTheme: _darkTheme,
-      builder: (context, child) => StudioPageBackground(
-        child: MediaQuery(
-          data: MediaQuery.of(context).copyWith(disableAnimations:
-            studio.reduceMotion || MediaQuery.of(context).disableAnimations),
-          child: frame?.call(context, child) ?? child!,
+      builder: (context, child) => LiquidUiScope(
+        mode: studio.uiStyleMode,
+        ambientTint: studio.ambientTint,
+        child: StudioPageBackground(
+          child: MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations:
+              studio.reduceMotion || MediaQuery.of(context).disableAnimations),
+            child: frame?.call(context, child) ?? child!,
+          ),
         ),
       ),
       home: StudioShell(studio: studio),

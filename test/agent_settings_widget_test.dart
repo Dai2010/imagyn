@@ -26,7 +26,12 @@ void main() {
       // The four tabs must all show their own label: the segmented button's
       // default selected tick used to eat the active segment's text.
       expect(find.byIcon(Icons.check), findsNothing);
-      for (final label in ['画廊', 'Agent', '通用', '关于']) {
+      for (final label in ['外观切换', '高级功能', '通用', '关于']) {
+        expect(find.text(label), findsWidgets, reason: label);
+      }
+      await tester.tap(find.byKey(const ValueKey('openAdvancedFeatures')));
+      await tester.pumpAndSettle();
+      for (final label in ['画廊', 'Agent', '视频接口']) {
         expect(find.text(label), findsWidgets, reason: label);
       }
       await tester.tap(find.text('Agent').last);
@@ -45,6 +50,8 @@ void main() {
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('systemPrompt')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('openAdvancedFeatures')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Agent').last);
       await tester.pumpAndSettle();
       expect(tester.widget<TextFormField>(prompt).controller!.text, '我的提示词');

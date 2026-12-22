@@ -87,12 +87,20 @@ class LocalStore {
     return rows.isEmpty ? null : rows.first['value'] as String;
   }
 
+  static const uiStyleModeKey = 'uiStyleMode';
+
   Future<void> setSetting(String key, String value) => db
       .insert('settings', {
         'key': key,
         'value': value,
       }, conflictAlgorithm: ConflictAlgorithm.replace)
       .then((_) {});
+
+  Future<UiStyleMode> uiStyleMode() async =>
+      UiStyleModeCodec.parse(await setting(uiStyleModeKey));
+
+  Future<void> saveUiStyleMode(UiStyleMode mode) =>
+      setSetting(uiStyleModeKey, mode.wire);
   Future<ServiceConfig> config() async => ServiceConfig.fromJson(
     jsonDecode(await setting('service') ?? '{}') as Map<String, dynamic>,
   );

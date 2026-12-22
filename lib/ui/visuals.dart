@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'liquid_glass.dart';
+
 /// Google Material 3 tokens: balanced tonal surfaces, subtle elevation
 /// shadows, and authentic Google adaptive palettes for light and dark modes.
 class StudioVisuals {
@@ -69,17 +71,26 @@ class StudioSurface extends StatelessWidget {
         final double radius;
 
         @override
-        Widget build(BuildContext context) => DecoratedBox(
-                decoration: StudioVisuals.glass(context, radius: radius),
-                child: RepaintBoundary(
-                        child: Material(
-                                color: Colors.transparent,
-                                borderRadius: BorderRadius.circular(radius),
-                                clipBehavior: Clip.antiAlias,
+        Widget build(BuildContext context) {
+                if (LiquidUiScope.isAdvanced(context)) {
+                        return LiquidGlassCard(
+                                radius: radius,
+                                enableBlur: false,
                                 child: child,
+                        );
+                }
+                return DecoratedBox(
+                        decoration: StudioVisuals.glass(context, radius: radius),
+                        child: RepaintBoundary(
+                                child: Material(
+                                        color: Colors.transparent,
+                                        borderRadius: BorderRadius.circular(radius),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: child,
+                                ),
                         ),
-                ),
-        );
+                );
+        }
 }
 
 /// Provides the base neutral canvas behind every screen without distracting
@@ -90,6 +101,9 @@ class StudioPageBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (LiquidUiScope.isAdvanced(context)) {
+      return AmbientMeshBackdrop(child: child);
+    }
     final brightness = Theme.of(context).brightness;
     return DecoratedBox(
       decoration: BoxDecoration(

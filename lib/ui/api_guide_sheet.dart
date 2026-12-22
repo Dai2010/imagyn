@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'liquid_glass.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/channels.dart';
@@ -12,7 +13,7 @@ Future<void> showApiGuideSheet(
 }) async {
   final narrow = MediaQuery.sizeOf(context).width < 600;
   if (narrow) {
-    await showModalBottomSheet<void>(
+    await showLiquidBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -66,7 +67,7 @@ class _ApiGuideSheetState extends State<ApiGuideSheet> {
     if (!opened && mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: SelectableText(url)));
+      ).showSnackBar(SnackBar(content: SelectableText(Strings.of(context).t('cannotOpenLink').replaceAll('{url}', url))));
     }
   }
 

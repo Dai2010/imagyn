@@ -27,7 +27,7 @@ class ImageStyle {
         body.isEmpty ||
         body.length > maxWords ||
         skip.length > maxAvoid) {
-      throw const FormatException('invalidStyle');
+      throw const FormatException('styleInvalid');
     }
     return ImageStyle(id: id, label: label, words: body, avoid: skip);
   }
@@ -63,7 +63,7 @@ class ImageStyle {
     final words = json['words'];
     final avoid = json['avoid'] ?? '';
     if (id is! String || name is! String || words is! String || avoid is! String) {
-      throw const FormatException('invalidStyle');
+      throw const FormatException('styleInvalid');
     }
     return ImageStyle.custom(id: id, name: name, words: words, avoid: avoid);
   }

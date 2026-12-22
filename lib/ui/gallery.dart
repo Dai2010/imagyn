@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/models.dart';
 import '../core/studio.dart';
 import '../l10n/strings.dart';
+import 'liquid_glass.dart';
 
 class GalleryView extends StatefulWidget {
   const GalleryView({
@@ -209,18 +210,8 @@ class _GalleryViewState extends State<GalleryView> {
     );
   }
 
-  Widget _frame(Widget image, Widget details, {VoidCallback? onTap}) => Card(
-    margin: EdgeInsets.zero,
-    clipBehavior: Clip.antiAlias,
-    elevation: 0,
-    color: Theme.of(context).colorScheme.surfaceContainerLow,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: BorderSide(
-        color: Theme.of(context).colorScheme.outlineVariant,
-      ),
-    ),
-    child: InkWell(
+  Widget _frame(Widget image, Widget details, {VoidCallback? onTap}) {
+    final content = InkWell(
       onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -235,8 +226,24 @@ class _GalleryViewState extends State<GalleryView> {
           ),
         ],
       ),
-    ),
-  );
+    );
+    if (LiquidUiScope.isAdvanced(context)) {
+      return LiquidGlassCard(radius: 20, enableBlur: false, child: content);
+    }
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      elevation: 0,
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: Theme.of(context).colorScheme.outlineVariant,
+        ),
+      ),
+      child: content,
+    );
+  }
 
   /// What was asked for, and what actually came back when the two differ. That
   /// difference is the only way to see a service ignoring the requested size,
@@ -434,7 +441,7 @@ class _GalleryViewState extends State<GalleryView> {
     await studio.deleteJob(job);
   }
 
-  Future<void> _jobDetails(ImageJob job) => showModalBottomSheet<void>(
+  Future<void> _jobDetails(ImageJob job) => showLiquidBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -457,7 +464,7 @@ class _GalleryViewState extends State<GalleryView> {
             SelectableText(job.prompt),
             const SizedBox(height: 12),
             Text(
-              '${job.record['model'] ?? ''} · ${job.options.size} · ${job.options.format.toUpperCase()}',
+              '${job.record['model'] ?? ''} · ${job.options.size == 'auto' ? s.t('auto') : job.options.size} · ${job.options.format.toUpperCase()}',
             ),
             if (job.record['createdAt'] != null)
               Text('${job.record['createdAt']}'),

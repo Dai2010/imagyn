@@ -240,7 +240,7 @@ class _SettingsPageState extends State<SettingsPage> {
             _selectAgentModel(chosen);
           }
         }
-        _finish('connected', detail: '${models.length} models');
+        _finish('connected', detail: s.t('modelsCount').replaceAll('{count}', '${models.length}'));
       }
     } catch (e) {
       _finish(
@@ -574,7 +574,7 @@ class _SettingsPageState extends State<SettingsPage> {
         Icon(Icons.build_outlined, size: 14, color: Theme.of(context).colorScheme.secondary),
       if (entry.contextWindow > 0)
         Text(
-          '${entry.contextWindow} tokens',
+          s.t('tokensCount').replaceAll('{count}', '${entry.contextWindow}'),
           style: Theme.of(context).textTheme.bodySmall,
         ),
     ];
@@ -757,20 +757,32 @@ class _SettingsPageState extends State<SettingsPage> {
                         child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                        Row(
-                                                children: [
-                                                        _iconBubble(_sectionIcon(label)),
-                                                        const SizedBox(width: 12),
-                                                        Expanded(
-                                                                child: Text(
-                                                                        s.t(label),
-                                                                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                                                                fontWeight: FontWeight.w600,
-                                                                        ),
+                                        SizedBox(
+                                                width: double.infinity,
+                                                child: Wrap(
+                                                        alignment: WrapAlignment.spaceBetween,
+                                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                                        spacing: 12,
+                                                        runSpacing: 8,
+                                                        children: [
+                                                                Row(
+                                                                        mainAxisSize: MainAxisSize.min,
+                                                                        children: [
+                                                                                _iconBubble(_sectionIcon(label)),
+                                                                                const SizedBox(width: 12),
+                                                                                Flexible(
+                                                                                        child: Text(
+                                                                                                s.t(label),
+                                                                                                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                                                                                        fontWeight: FontWeight.w600,
+                                                                                                ),
+                                                                                        ),
+                                                                                ),
+                                                                        ],
                                                                 ),
-                                                        ),
-                                                        if (trailing != null) trailing,
-                                                ],
+                                                                if (trailing != null) trailing,
+                                                        ],
+                                                ),
                                         ),
                                         const SizedBox(height: 16),
                                         ...children,
@@ -789,6 +801,40 @@ class _SettingsPageState extends State<SettingsPage> {
         'storage' => Icons.storage_outlined,
         _ => Icons.info_outline_rounded,
   };
+
+  Widget _accentBubble(IconData icon, bool accent) => accent
+      ? Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(11),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0x527C5CFF), Color(0x4738BDF8)],
+            ),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+          ),
+          child: Icon(icon, size: 19, color: Colors.white),
+        )
+      : _iconBubble(icon);
+
+  Widget _pillTag(String label, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: color.withValues(alpha: 0.36)),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            color: color,
+          ),
+        ),
+      );
 
   Widget _iconBubble(IconData icon) => Container(
         width: 36,
@@ -857,8 +903,24 @@ class _SettingsPageState extends State<SettingsPage> {
   /// The settings home: one card per module, in the order the app is used. Each
   /// row names what is currently saved for it, so the list answers "is my API
   /// set up" without opening anything.
-  Widget _entries() {
+  Future<void> _openAdvancedFeatures() async {
         final c = widget.studio.config;
+        final selected = await Navigator.of(context).push<int>(
+                MaterialPageRoute<int>(
+                        builder: (_) => _AdvancedFeaturesPage(
+                                title: s.t('advancedFeatures'),
+                                rows: [
+                                        (0, s.t('gallery'), Icons.grid_view_rounded, _summary(c.imageModel)),
+                                        (1, s.t('agent'), Icons.forum_rounded, _summary(c.agentModel)),
+                                        (4, s.t('videoConnection'), Icons.movie_rounded, _summary(c.videoBaseUrl)),
+                                ],
+                        ),
+                ),
+        );
+        if (selected != null && mounted) _openModule(selected);
+  }
+
+  Widget _entries() {
         final readyChannels = widget.studio.channels
                 .where(widget.studio.isChannelConfigured)
                 .length;
@@ -866,10 +928,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 .t('channelsCountSummary')
                 .replaceAll('{total}', '${widget.studio.channels.length}')
                 .replaceAll('{ready}', '$readyChannels');
+        final isAdvanced = widget.studio.isAdvancedUi;
         final List<(int, String, IconData, String?)> rows = [
-                (0, 'gallery', Icons.grid_view_rounded, _summary(c.imageModel)),
-                (1, 'agent', Icons.forum_rounded, _summary(c.agentModel)),
-                (4, 'videoConnection', Icons.movie_rounded, _summary(c.videoBaseUrl)),
                 (2, 'generalSettings', Icons.tune_rounded, null),
                 (3, 'about', Icons.info_outline_rounded, null),
         ];
@@ -897,6 +957,130 @@ class _SettingsPageState extends State<SettingsPage> {
                                                                 builder: (_) => ChannelHubPage(studio: widget.studio),
                                                         ),
                                                 ),
+                                        ),
+                                ),
+                        ),
+                        Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: StudioSurface(
+                                        child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                        ListTile(
+                                                                key: const ValueKey('toggleUiStyleMode'),
+                                                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                                                                leading: _accentBubble(Icons.auto_awesome_mosaic_rounded, isAdvanced),
+                                                                title: Row(
+                                                                        children: [
+                                                                                Flexible(
+                                                                                        child: Text(
+                                                                                                s.t('appearanceSwitch'),
+                                                                                                maxLines: 1,
+                                                                                                overflow: TextOverflow.ellipsis,
+                                                                                                style: const TextStyle(fontWeight: FontWeight.w600),
+                                                                                        ),
+                                                                                ),
+                                                                                const SizedBox(width: 6),
+                                                                                _pillTag(s.t('badgeNew'), const Color(0xFF7C5CFF)),
+                                                                        ],
+                                                                ),
+                                                                subtitle: Text(
+                                                                        isAdvanced ? s.t('uiModeAdvanced') : s.t('uiModeMinimal'),
+                                                                        maxLines: 1,
+                                                                        overflow: TextOverflow.ellipsis,
+                                                                ),
+                                                                trailing: Switch.adaptive(
+                                                                        value: isAdvanced,
+                                                                        activeTrackColor: isAdvanced ? const Color(0xFF7C5CFF) : null,
+                                                                        onChanged: (value) async {
+                                                                                await widget.studio.setUiStyleMode(
+                                                                                        value ? UiStyleMode.advanced : UiStyleMode.minimal,
+                                                                                );
+                                                                                if (mounted) setState(() {});
+                                                                        },
+                                                                ),
+                                                                onTap: () async {
+                                                                        await widget.studio.setUiStyleMode(
+                                                                                isAdvanced ? UiStyleMode.minimal : UiStyleMode.advanced,
+                                                                        );
+                                                                        if (mounted) setState(() {});
+                                                                },
+                                                        ),
+                                                        if (isAdvanced)
+                                                                Padding(
+                                                                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                                                                        child: Row(
+                                                                                children: [
+                                                                                        Text(
+                                                                                                s.t('ambientTint'),
+                                                                                                style: Theme.of(context).textTheme.bodySmall,
+                                                                                        ),
+                                                                                        const Spacer(),
+                                                                                        for (final preset in const [
+                                                                                                ('violet', Color(0xFF7C5CFF)),
+                                                                                                ('cyan', Color(0xFF38BDF8)),
+                                                                                                ('amber', Color(0xFFF59E0B)),
+                                                                                                ('silver', Color(0xFFCBD5E1)),
+                                                                                        ])
+                                                                                                Padding(
+                                                                                                        padding: const EdgeInsets.only(left: 8),
+                                                                                                        child: InkWell(
+                                                                                                                onTap: () async {
+                                                                                                                        await widget.studio.setAmbientTint(preset.$1);
+                                                                                                                        if (mounted) setState(() {});
+                                                                                                                },
+                                                                                                                borderRadius: BorderRadius.circular(999),
+                                                                                                                child: Container(
+                                                                                                                        width: 22,
+                                                                                                                        height: 22,
+                                                                                                                        decoration: BoxDecoration(
+                                                                                                                                color: preset.$2,
+                                                                                                                                shape: BoxShape.circle,
+                                                                                                                                border: Border.all(
+                                                                                                                                        color: widget.studio.ambientTint == preset.$1
+                                                                                                                                                ? Colors.white
+                                                                                                                                                : Colors.white.withValues(alpha: 0.25),
+                                                                                                                                        width: widget.studio.ambientTint == preset.$1 ? 2.4 : 1,
+                                                                                                                                ),
+                                                                                                                        ),
+                                                                                                                ),
+                                                                                                        ),
+                                                                                                ),
+                                                                                ],
+                                                                        ),
+                                                                ),
+                                                ],
+                                        ),
+                                ),
+                        ),
+                        Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: StudioSurface(
+                                        child: ListTile(
+                                                key: const ValueKey('openAdvancedFeatures'),
+                                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                                                leading: _accentBubble(Icons.dashboard_customize_rounded, isAdvanced),
+                                                title: Row(
+                                                        children: [
+                                                                Flexible(
+                                                                        child: Text(
+                                                                                s.t('advancedFeatures'),
+                                                                                maxLines: 1,
+                                                                                overflow: TextOverflow.ellipsis,
+                                                                                style: const TextStyle(fontWeight: FontWeight.w600),
+                                                                        ),
+                                                                ),
+                                                                const SizedBox(width: 6),
+                                                                _pillTag(s.t('badgeThreeInOne'), const Color(0xFF38BDF8)),
+                                                        ],
+                                                ),
+                                                subtitle: Text(
+                                                        s.t('advancedFeaturesSubtitle'),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                ),
+                                                trailing: const Icon(Icons.chevron_right_rounded),
+                                                onTap: _openAdvancedFeatures,
                                         ),
                                 ),
                         ),
@@ -1174,7 +1358,11 @@ class _SettingsPageState extends State<SettingsPage> {
                             ),
                           ),
                         ],
-                        onChanged: (v) => setState(() => _language = v!),
+                        onChanged: (v) async {
+                          final next = v!;
+                          setState(() => _language = next);
+                          await widget.studio.setLanguage(next);
+                        },
                       ),
                       const SizedBox(height: 14),
                       DropdownButtonFormField<String>(
@@ -1222,6 +1410,16 @@ class _SettingsPageState extends State<SettingsPage> {
                         'https://github.com/Dai2010',
                       ),
                       _version(),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final nav = Navigator.of(context);
+                          await widget.studio.replayOnboarding();
+                          if (mounted) nav.popUntil((r) => r.isFirst);
+                        },
+                        icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                        label: Text(s.t('replayOnboarding')),
+                      ),
                     ]),
                 ],
               ),
@@ -1442,6 +1640,71 @@ class _ModelEntryDialogState extends State<ModelEntryDialog> {
           child: Text(s.t('save')),
         ),
       ],
+    );
+  }
+}
+
+class _AdvancedFeaturesPage extends StatelessWidget {
+  const _AdvancedFeaturesPage({
+    required this.title,
+    required this.rows,
+  });
+
+  final String title;
+  final List<(int, String, IconData, String)> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        title: Text(title),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: ListView(
+              padding: const EdgeInsets.all(StudioVisuals.pagePadding),
+              children: [
+                for (final row in rows)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: StudioSurface(
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 6,
+                        ),
+                        leading: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHighest.withValues(
+                              alpha: 0.8,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(row.$3, size: 20, color: scheme.primary),
+                        ),
+                        title: Text(row.$2),
+                        subtitle: Text(
+                          row.$4,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => Navigator.of(context).pop(row.$1),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

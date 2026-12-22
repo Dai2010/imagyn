@@ -18,6 +18,21 @@ extension ApiProtocolDetails on ApiProtocol {
   };
 }
 
+/// Visual presentation mode for the studio UI.
+enum UiStyleMode { minimal, advanced }
+
+extension UiStyleModeCodec on UiStyleMode {
+  String get wire => switch (this) {
+    UiStyleMode.minimal => 'minimal',
+    UiStyleMode.advanced => 'advanced',
+  };
+
+  static UiStyleMode parse(String? raw) => switch (raw) {
+    'advanced' => UiStyleMode.advanced,
+    _ => UiStyleMode.minimal,
+  };
+}
+
 class ServiceConfig {
   const ServiceConfig({
     this.baseUrl = '',

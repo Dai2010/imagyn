@@ -267,6 +267,8 @@ class Studio extends ChangeNotifier {
         : 'system';
     theme = await store.setting('theme') ?? 'system';
     reduceMotion = await store.setting('reduceMotion') == 'true';
+    uiStyleMode = await store.uiStyleMode();
+    ambientTint = await store.setting('ambientTint') ?? 'violet';
     onboarding = await store.setting('onboardingVersion') == null;
     session = await store.setting('currentSession') ?? store.newId();
     await store.setSetting('currentSession', session);
@@ -463,6 +465,48 @@ class Studio extends ChangeNotifier {
       if (_api == client) _api = null;
       notifyListeners();
     }
+  }
+
+  UiStyleMode uiStyleMode = UiStyleMode.minimal;
+
+  bool get isAdvancedUi => uiStyleMode == UiStyleMode.advanced;
+
+  String ambientTint = 'violet';
+
+  Future<void> setUiStyleMode(UiStyleMode mode) async {
+    if (uiStyleMode == mode) return;
+    uiStyleMode = mode;
+    await store.saveUiStyleMode(mode);
+    notifyListeners();
+  }
+
+  Future<void> setAmbientTint(String tint) async {
+    if (ambientTint == tint) return;
+    ambientTint = tint;
+    await store.setSetting('ambientTint', tint);
+    notifyListeners();
+  }
+
+  Future<void> setLanguage(String language) async {
+    final normalized =
+        language == 'system' || Strings.isSupported(language) ? language : 'system';
+    if (languageSetting == normalized) return;
+    languageSetting = normalized;
+    await store.setSetting('language', normalized);
+    notifyListeners();
+  }
+
+  Future<void> replayOnboarding() async {
+    onboarding = true;
+    notifyListeners();
+  }
+
+  Future<void> completeOnboardingWithStyle(UiStyleMode mode) async {
+    uiStyleMode = mode;
+    await store.saveUiStyleMode(mode);
+    await store.setSetting('onboardingVersion', '1');
+    onboarding = false;
+    notifyListeners();
   }
 
   Future<void> skipOnboarding() async {

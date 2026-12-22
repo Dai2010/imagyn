@@ -456,7 +456,7 @@ class _OfficialChannelRow extends StatelessWidget {
     final rawKey = studio.keyOfChannel(channel.id);
     final ready = rawKey.trim().isNotEmpty;
     final sub = ready
-        ? 'API Key · ${maskApiKey(rawKey)}'
+        ? '${s.t('key')} · ${maskApiKey(rawKey)}'
         : (spec != null ? s.t(spec.subtitleKey) : channel.hostLabel);
 
     return ListTile(
@@ -513,9 +513,11 @@ class _CustomChannelRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     final ready = studio.isChannelConfigured(channel);
-    final protoLabel = channel.protocol == ApiProtocol.anthropic
-        ? 'Anthropic'
-        : 'OpenAI';
+    final protoLabel = switch (channel.protocol) {
+        ApiProtocol.anthropic => 'Anthropic',
+        ApiProtocol.responses => 'Responses',
+        ApiProtocol.openai => 'OpenAI',
+      };
     final countText = s
         .t('enabledModelsCount')
         .replaceAll('{count}', '${channel.enabledModelCount}');
@@ -606,7 +608,7 @@ class _OfficialChannelPageState extends State<OfficialChannelPage> {
     if (!opened && mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: SelectableText(url)));
+      ).showSnackBar(SnackBar(content: SelectableText(Strings.of(context).t('cannotOpenLink').replaceAll('{url}', url))));
     }
   }
 
@@ -778,7 +780,7 @@ class _OfficialChannelPageState extends State<OfficialChannelPage> {
                     ),
                     const SizedBox(height: 20),
 
-                    _GroupLabel('API Key'),
+                    _GroupLabel(s.t('key')),
                     StudioSurface(
                       child: Padding(
                         padding: const EdgeInsets.all(16),
@@ -791,7 +793,7 @@ class _OfficialChannelPageState extends State<OfficialChannelPage> {
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Text(
-                                    '${channel.name} API Key',
+                                    '${channel.name} ${s.t('key')}',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -959,7 +961,7 @@ class _CustomChannelPageState extends State<CustomChannelPage> {
     final updated = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Base URL'),
+        title: Text(s.t('endpoint')),
         content: TextField(
           controller: ctrl,
           autofocus: true,
@@ -997,7 +999,7 @@ class _CustomChannelPageState extends State<CustomChannelPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModal) => AlertDialog(
-          title: const Text('API Key'),
+          title: Text(s.t('key')),
           content: TextField(
             controller: ctrl,
             autofocus: true,
@@ -1285,7 +1287,7 @@ class _CustomChannelPageState extends State<CustomChannelPage> {
                         children: [
                           ListTile(
                             leading: const Icon(Icons.link_rounded),
-                            title: const Text('Base URL'),
+                            title: Text(s.t('endpoint')),
                             subtitle: Text(
                               channel.baseUrl.isEmpty ? '—' : channel.baseUrl,
                               textDirection: TextDirection.ltr,
@@ -1312,7 +1314,7 @@ class _CustomChannelPageState extends State<CustomChannelPage> {
                           ),
                           ListTile(
                             leading: const Icon(Icons.vpn_key_outlined),
-                            title: const Text('API Key'),
+                            title: Text(s.t('key')),
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [

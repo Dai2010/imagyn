@@ -17,6 +17,8 @@ import 'markdown_theme.dart';
 import 'model_picker.dart';
 import 'style_editor.dart';
 import 'video.dart';
+import 'liquid_glass.dart';
+import 'ui_style_picker.dart';
 import 'visuals.dart';
 
 class StudioShell extends StatefulWidget {
@@ -270,6 +272,24 @@ class _StudioShellState extends State<StudioShell> {
             ),
           ],
           IconButton(
+            tooltip: s.t('appearanceSwitch'),
+            onPressed: studio.busy
+                ? null
+                : () => _guard(
+                      () => studio.setUiStyleMode(
+                        studio.isAdvancedUi
+                            ? UiStyleMode.minimal
+                            : UiStyleMode.advanced,
+                      ),
+                    ),
+            icon: Icon(
+              studio.isAdvancedUi
+                  ? Icons.auto_awesome_mosaic_rounded
+                  : Icons.contrast_rounded,
+              size: 20,
+            ),
+          ),
+          IconButton(
             tooltip: s.t('settings'),
             onPressed: studio.busy ? null : _settings,
             icon: const Icon(Icons.settings_outlined, size: 20),
@@ -283,7 +303,10 @@ class _StudioShellState extends State<StudioShell> {
         if (!didPop) _switch(0);
       },
       child: Scaffold(
+        extendBody: studio.isAdvancedUi && !wide,
+        backgroundColor: studio.isAdvancedUi ? Colors.transparent : null,
         body: SafeArea(
+          bottom: !(studio.isAdvancedUi && !wide),
           child: wide
               ? Row(
                   children: [
@@ -451,6 +474,27 @@ class _StudioShellState extends State<StudioShell> {
         s.t('gallery'),
       ),
     ];
+    if (studio.isAdvancedUi) {
+      return SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          child: LiquidGlassPill(
+            selectedIndex: _page,
+            onSelected: _switch,
+            items: [
+              for (final item in items)
+                LiquidGlassPillItem(
+                  key: item.$1,
+                  icon: item.$3,
+                  activeIcon: item.$4,
+                  label: item.$5,
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     return NavigationBar(
       selectedIndex: _page,
       onDestinationSelected: _switch,
@@ -466,44 +510,14 @@ class _StudioShellState extends State<StudioShell> {
     );
   }
 
-  Widget _welcome() => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.auto_awesome_rounded,
-                  size: 58,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(height: 28),
-                Text(
-                  s.t('welcome'),
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-                const SizedBox(height: 12),
-                Text(s.t('welcomeText'), textAlign: TextAlign.center),
-                const SizedBox(height: 28),
-                FilledButton(
-                  onPressed: _settings,
-                  child: Text(s.t('configure')),
-                ),
-                TextButton(
-                  onPressed: () => _guard(studio.skipOnboarding),
-                  child: Text(s.t('browse')),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ),
+  Widget _welcome() => UiStyleOnboardingScreen(
+    studio: studio,
+    onConfigure: (mode) async {
+      await _guard(() => studio.setUiStyleMode(mode));
+      _settings();
+    },
+    onConfirmEnter: (mode) =>
+        _guard(() => studio.completeOnboardingWithStyle(mode)),
   );
 
   /// The create page keeps only the prompt and the newest result. The grid
@@ -606,12 +620,15 @@ class _StudioShellState extends State<StudioShell> {
     final lang = s.language;
     final items = agent ? _agentSuggestions : _createSuggestions;
     final controller = agent ? _agentPrompt : _galleryPrompt;
-    final heading = agent
-        ? (lang == 'zh' ? '开启智能对话' : s.t('agent'))
-        : (lang == 'zh' ? '开启灵感创作' : s.t('create'));
+    final heading = agent ? s.t('heroAgentTitle') : s.t('heroCreateTitle');
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20,
+          20,
+          studio.isAdvancedUi ? 104 : 16,
+        ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 800),
           child: Column(
@@ -631,6 +648,53 @@ class _StudioShellState extends State<StudioShell> {
               LayoutBuilder(
                 builder: (context, space) {
                   final width = space.maxWidth;
+                  if (studio.isAdvancedUi && items.length >= 4) {
+                    return Column(
+                      children: [
+                        IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(
+                                flex: 7,
+                                child: _ideaTile(items[0], 0, () {
+                                  _writePrompt(controller, items[0].prompt(lang));
+                                }),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                flex: 5,
+                                child: _ideaTile(items[1], 1, () {
+                                  _writePrompt(controller, items[1].prompt(lang));
+                                }),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(
+                                flex: 5,
+                                child: _ideaTile(items[2], 2, () {
+                                  _writePrompt(controller, items[2].prompt(lang));
+                                }),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                flex: 7,
+                                child: _ideaTile(items[3], 3, () {
+                                  _writePrompt(controller, items[3].prompt(lang));
+                                }),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  }
                   return Wrap(
                     spacing: 12,
                     runSpacing: 12,
@@ -654,6 +718,114 @@ class _StudioShellState extends State<StudioShell> {
   }
 
   Widget _heroPanel(IconData icon, String title, String hint) {
+    if (studio.isAdvancedUi) {
+      final totalChannels = studio.channels.length;
+      final readyChannels = studio.channels
+          .where(studio.isChannelConfigured)
+          .length;
+      final statusLabel = s
+          .t('channelStatusChip')
+          .replaceAll('{total}', '$totalChannels')
+          .replaceAll('{ready}', '$readyChannels');
+      final dotColor = readyChannels > 0
+          ? const Color(0xFF34D399)
+          : const Color(0xFFFBBF24);
+      return LiquidGlassCard(
+        radius: 24,
+        enableBlur: false,
+        padding: EdgeInsets.zero,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0x577C5CFF),
+                Color(0x2EFF9E7D),
+                Color(0x3838BDF8),
+              ],
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(icon, size: 22, color: const Color(0xFFFFD2AD)),
+                    const Spacer(),
+                    InkWell(
+                      onTap: _settings,
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.28),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.16),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: dotColor,
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: dotColor.withValues(alpha: 0.7),
+                                    blurRadius: 6,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              statusLabel,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                color: Color(0xE6F0ECFF),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  title,
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  hint,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: Color(0xCCF0ECFF),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return ClipRRect(
       borderRadius: BorderRadius.circular(22),
       child: ColoredBox(
@@ -700,13 +872,97 @@ class _StudioShellState extends State<StudioShell> {
   }
 
   Widget _ideaTile(_InspirationCardData item, int index, VoidCallback onTap) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    if (studio.isAdvancedUi) {
+      const darkBadges = [
+        (Color(0x38A78BFA), Color(0xFFDDD6FE)),
+        (Color(0x38FB923C), Color(0xFFFED7AA)),
+        (Color(0x3838BDF8), Color(0xFFBAE6FD)),
+        (Color(0x33FACC15), Color(0xFFFEF08A)),
+      ];
+      const lightBadges = [
+        (Color(0xFFEDE9FE), Color(0xFF6D28D9)),
+        (Color(0xFFFFEDD5), Color(0xFFC2410C)),
+        (Color(0xFFE0F2FE), Color(0xFF0369A1)),
+        (Color(0xFFFEF3C7), Color(0xFFA16207)),
+      ];
+      final (badgeBg, badgeFg) = (dark ? darkBadges : lightBadges)[index % 4];
+      return StudioSurface(
+        radius: 22,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(22),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 112),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: badgeBg,
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: Icon(item.icon, size: 18, color: badgeFg),
+                      ),
+                      const Spacer(),
+                      Icon(
+                        Icons.arrow_outward_rounded,
+                        size: 14,
+                        color: dark
+                            ? const Color(0x88E2E8F8)
+                            : Theme.of(context).colorScheme.outline,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title(s.language),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        item.desc(s.language),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.3,
+                          color: dark
+                              ? const Color(0xADE2E8F8)
+                              : Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     const colors = [
       (Color(0xffefe4ff), Color(0xff61369b)),
       (Color(0xffffe6df), Color(0xff954537)),
       (Color(0xffd8eef3), Color(0xff236976)),
       (Color(0xfff0e6cb), Color(0xff795e2c)),
     ];
-    final (paper, ink) = colors[index];
+    final (paper, ink) = colors[index % 4];
     final scheme = Theme.of(context).colorScheme;
     return StudioSurface(
       radius: 15,
@@ -1079,6 +1335,10 @@ class _StudioShellState extends State<StudioShell> {
     style: Theme.of(context).textTheme.bodySmall,
   );
 
+  Widget _composerSurface({required Widget child}) => studio.isAdvancedUi
+      ? LiquidGlassCard(radius: 24, enableBlur: true, child: child)
+      : StudioSurface(radius: 18, child: child);
+
   Widget _composer() {
     final agent = _page == 1;
     final refs = agent ? studio.agentRefs : studio.galleryRefs;
@@ -1088,8 +1348,7 @@ class _StudioShellState extends State<StudioShell> {
         constraints: const BoxConstraints(maxWidth: 840),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-          child: StudioSurface(
-            radius: 18,
+          child: _composerSurface(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
               child: Column(
@@ -1671,7 +1930,7 @@ class _StudioShellState extends State<StudioShell> {
       onPressed: studio.busy
           ? null
           : () => _guard(() async {
-              final model = await showModalBottomSheet<String>(
+              final model = await showLiquidBottomSheet<String>(
                 context: context,
                 isScrollControlled: true,
                 useSafeArea: true,
@@ -1736,7 +1995,7 @@ class _StudioShellState extends State<StudioShell> {
       onPressed: studio.busy
           ? null
           : () => _guard(() async {
-              final chosen = await showModalBottomSheet<String>(
+              final chosen = await showLiquidBottomSheet<String>(
                 context: context,
                 isScrollControlled: true,
                 useSafeArea: true,
@@ -1769,7 +2028,7 @@ class _StudioShellState extends State<StudioShell> {
   }
 
   Future<void> _options() async {
-    final value = await showModalBottomSheet<ImageOptions>(
+    final value = await showLiquidBottomSheet<ImageOptions>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -1936,7 +2195,7 @@ class _StudioShellState extends State<StudioShell> {
   Future<void> _history() async {
     final sessions = await studio.conversations();
     if (!mounted) return;
-    await showModalBottomSheet<void>(
+    await showLiquidBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (context) => SafeArea(
